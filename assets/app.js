@@ -78,7 +78,28 @@ function animateDraw() {
   }, 65);
 }
 
+// Item checklists: tap to tick. Kept for this tab, so a reload mid Grand Prix loses nothing.
+function startChecklist(list) {
+  const items = [...list.querySelectorAll('button')];
+  const mission = list.closest('.mission').querySelector('.name').textContent;
+  const key = `ticked ${location.pathname} ${mission}`;
+  const ticked = () => items.filter((i) => i.getAttribute('aria-pressed') === 'true');
+  const count = () => { list.nextElementSibling.querySelector('b').textContent = ticked().length; };
+
+  const saved = JSON.parse(sessionStorage.getItem(key) ?? '[]');
+  items.forEach((i) => i.setAttribute('aria-pressed', saved.includes(i.ariaLabel)));
+  count();
+  list.addEventListener('click', (e) => {
+    const item = e.target.closest('button');
+    if (!item) return;
+    item.setAttribute('aria-pressed', item.getAttribute('aria-pressed') !== 'true');
+    sessionStorage.setItem(key, JSON.stringify(ticked().map((i) => i.ariaLabel)));
+    count();
+  });
+}
+
 function startMissions() {
+  $$('.checklist').forEach(startChecklist);
   const justDrew = sessionStorage.getItem('justDrew');
   sessionStorage.removeItem('justDrew');
 

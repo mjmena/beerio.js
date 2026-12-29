@@ -113,8 +113,17 @@ h2 { font: 700 15px/1.2 var(--text); padding: 18px var(--gutter) 4px; max-width:
 .number { font: 900 60px/1 var(--display); }
 .kit { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; text-align: center; max-width: 520px; }
 /* Always on white: the artwork is see-through where it should be white */
-.kit figure, .checklist img { background: #fff; color: var(--ink); padding: 6px 4px; border-radius: 6px; }
+.kit figure, .checklist button { background: #fff; color: var(--ink); padding: 6px 4px; border-radius: 6px; }
 .kit img { width: 100%; height: 58px; object-fit: contain; }
+.checklist.many { grid-template-columns: repeat(6, 1fr); }
+.checklist.many button { padding: 4px; }
+.checklist.many img { height: 46px; }
+.checklist button { position: relative; border: 0; cursor: pointer; touch-action: manipulation; }
+.checklist img { display: block; }
+.checklist [aria-pressed=true] { background: none; color: inherit; box-shadow: inset 0 0 0 2px currentColor; }
+.checklist [aria-pressed=true] img { opacity: .3; }
+.checklist [aria-pressed=true]::after { content: "✓"; position: absolute; inset: 0; display: grid; place-items: center; font: 700 30px/1 var(--text); }
+.count { font-weight: 700; }
 .kit figcaption { font-size: 13px; line-height: 1.15; font-weight: 700; }
 
 /* app.js adds this when the drawn missions would not all fit on screen */
@@ -127,7 +136,8 @@ h2 { font: 700 15px/1.2 var(--text); padding: 18px var(--gutter) 4px; max-width:
 .tight .number { font-size: 44px; }
 .tight .kit img { height: 44px; }
 .tight .checklist { grid-template-columns: repeat(7, 1fr); }
-.tight .checklist img { padding: 4px 2px; }
+.tight .checklist button { padding: 2px; }
+.tight .checklist img { height: 40px; }
 .waiting main { visibility: hidden; }
 
 /* Loadout: every part in the game, yours blown up */

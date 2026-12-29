@@ -21,7 +21,8 @@ pub struct Card {
     pub item_img: Option<String>,
     pub loadout: Vec<Part>,
     pub number: Option<u32>,
-    pub checklist: Vec<String>,
+    /// Items to tick off as they are used or found.
+    pub checklist: Vec<Part>,
     /// Single race mission that comes with a Grand Prix one.
     pub nested: Option<Box<Card>>,
     /// Drawn for this seed: shown open and in colour.
@@ -65,6 +66,10 @@ fn item_image(name: &str) -> String {
     format!("/assets/items/{name}.png")
 }
 
+fn checklist(items: &[&str]) -> Vec<Part> {
+    items.iter().map(|i| Part { name: i.replace('_', " "), img: item_image(i) }).collect()
+}
+
 const PARTS: [(&str, &[&str]); 4] = [
     ("characters", model::CHARACTERS),
     ("karts", model::KARTS),
@@ -92,8 +97,10 @@ impl Card {
             item_img: None,
             loadout: vec![],
             number: None,
-            checklist: if mission.needs_gacha_item_checklist {
-                model::GACHA_ITEMS.iter().map(|i| item_image(i)).collect()
+            checklist: if mission.all_items {
+                checklist(model::ITEMS)
+            } else if mission.needs_gacha_item_checklist {
+                checklist(model::GACHA_ITEMS)
             } else {
                 vec![]
             },
@@ -185,6 +192,13 @@ mod tests {
             assert_eq!(wall.len(), data.missions.len());
             assert_eq!(wall.iter().filter(|c| c.lit).count(), 2);
         }
+    }
+
+    #[test]
+    fn jack_of_all_trades_lists_every_item() {
+        let data = missions();
+        let jack = data.coop_granprix.iter().find(|m| m.name == "Jack of All Trades").unwrap();
+        assert_eq!(Card::unlit(jack).checklist.len(), model::ITEMS.len());
     }
 
     #[test]

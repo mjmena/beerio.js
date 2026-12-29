@@ -12,7 +12,12 @@
       {% for part in m.loadout %}<figure><img src="{{ part.img }}" alt=""><figcaption>{{ part.name }}</figcaption></figure>{% endfor %}
     </div>
     {% endif %}
-    {% if !m.checklist.is_empty() %}<div class="kit checklist">{% for img in m.checklist %}<img src="{{ img }}" alt="">{% endfor %}</div>{% endif %}
+    {% if !m.checklist.is_empty() %}
+    <div class="kit checklist{% if m.checklist.len() > 8 %} many{% endif %}">
+      {% for item in m.checklist %}<button type="button" aria-pressed="false" aria-label="{{ item.name }}"><img src="{{ item.img }}" alt=""></button>{% endfor %}
+    </div>
+    <p class="count" aria-live="polite"><b>0</b> of {{ m.checklist.len() }} ticked</p>
+    {% endif %}
     {% if !m.details.is_empty() %}
     <button class="more" type="button">{{ m.details.len() }} more rule{% if m.details.len() > 1 %}s{% endif %}</button>
     <ul>{% for detail in m.details %}<li>{{ detail|safe }}</li>{% endfor %}</ul>
