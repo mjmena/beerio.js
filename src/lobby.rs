@@ -41,6 +41,8 @@ impl From<&str> for PlayerId {
 pub enum LobbyError {
     NoSuchLobby,
     NotAPlayer,
+    NotOwner,
+    CannotKickYourself,
     AlreadyStarted,
     NotEnoughPlayers,
     NameEmpty,
@@ -52,6 +54,8 @@ impl fmt::Display for LobbyError {
         f.write_str(match self {
             Self::NoSuchLobby => "Lobby not found",
             Self::NotAPlayer => "You are not in this lobby",
+            Self::NotOwner => "Only the owner can do that",
+            Self::CannotKickYourself => "You cannot kick yourself",
             Self::AlreadyStarted => "This game has already started",
             Self::NotEnoughPlayers => "Not enough players",
             Self::NameEmpty => "Enter a name",
@@ -78,6 +82,9 @@ pub enum LobbyView {
 pub struct Gathering {
     /// The viewer's name, if they have joined.
     pub your_name: Option<String>,
+    pub you_are_owner: bool,
+    /// The owner removed the viewer, who has not joined again.
+    pub you_were_kicked: bool,
     pub players: Vec<PlayerView>,
     /// How many more players must join before the game can start.
     pub players_needed: usize,
@@ -85,13 +92,17 @@ pub struct Gathering {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlayerView {
+    /// Identifies the player within the lobby. Safe to show, unlike their ID.
+    pub seat: u32,
     pub name: String,
     pub is_you: bool,
     pub is_away: bool,
+    pub is_owner: bool,
 }
 
 struct Player {
     id: PlayerId,
+    seat: u32,
     name: String,
     connections: usize,
     has_connected: bool,
@@ -100,8 +111,10 @@ struct Player {
 }
 
 struct Lobby {
-    /// In the order they joined.
+    /// In the order they joined, so the first is the owner.
     players: Vec<Player>,
+    next_seat: u32,
+    kicked: Vec<PlayerId>,
     /// Set when the game starts.
     traitor: Option<PlayerId>,
     seed: String,
@@ -115,6 +128,19 @@ impl Lobby {
 
     fn player_mut(&mut self, id: &PlayerId) -> Option<&mut Player> {
         self.players.iter_mut().find(|p| p.id == *id)
+    }
+
+    /// The longest-present player: the creator, until they leave.
+    fn owner(&self) -> Option<&PlayerId> {
+        self.players.first().map(|p| &p.id)
+    }
+
+    fn check_owner(&self, id: &PlayerId) -> Result<(), LobbyError> {
+        self.player(id).ok_or(LobbyError::NotAPlayer)?;
+        if self.owner() != Some(id) {
+            return Err(LobbyError::NotOwner);
+        }
+        Ok(())
     }
 
     fn announce(&self) {
@@ -145,11 +171,13 @@ impl Lobby {
         let id = PlayerId::random();
         self.players.push(Player {
             id: id.clone(),
+            seat: self.next_seat,
             name,
             connections: 0,
             has_connected: false,
             absence: 0,
         });
+        self.next_seat += 1;
         id
     }
 
@@ -167,13 +195,17 @@ impl Lobby {
         }
         LobbyView::Gathering(Gathering {
             your_name: you.map(|p| p.name.clone()),
+            you_are_owner: you.is_some_and(|p| self.owner() == Some(&p.id)),
+            you_were_kicked: viewer.is_some_and(|id| self.kicked.contains(id)),
             players: self
                 .players
                 .iter()
                 .map(|p| PlayerView {
+                    seat: p.seat,
                     name: p.name.clone(),
                     is_you: Some(&p.id) == viewer,
                     is_away: p.has_connected && p.connections == 0,
+                    is_owner: self.owner() == Some(&p.id),
                 })
                 .collect(),
             players_needed: MIN_PLAYERS.saturating_sub(self.players.len()),
@@ -192,6 +224,8 @@ impl Lobbies {
         let name = tidy_name(creator)?;
         let mut lobby = Lobby {
             players: Vec::new(),
+            next_seat: 0,
+            kicked: Vec::new(),
             traitor: None,
             seed: rand::thread_rng().gen::<u32>().to_string(),
             changes: watch::Sender::new(()),
@@ -253,10 +287,29 @@ impl Lobbies {
         })
     }
 
-    /// Starts the game: picks the Traitor and fixes the list of players.
+    /// Lets the owner remove another player, who may join again.
+    pub fn kick(&self, code: &str, id: &PlayerId, seat: u32) -> Result<(), LobbyError> {
+        self.with_lobby(code, |lobby| {
+            lobby.check_owner(id)?;
+            lobby.check_gathering()?;
+            // Whoever held an unknown seat has already left.
+            let Some(position) = lobby.players.iter().position(|p| p.seat == seat) else {
+                return Ok(());
+            };
+            if lobby.players[position].id == *id {
+                return Err(LobbyError::CannotKickYourself);
+            }
+            let player = lobby.players.remove(position);
+            lobby.kicked.push(player.id);
+            lobby.announce();
+            Ok(())
+        })
+    }
+
+    /// Lets the owner start the game: picks the Traitor and fixes the list of players.
     pub fn start(&self, code: &str, id: &PlayerId) -> Result<(), LobbyError> {
         self.with_lobby(code, |lobby| {
-            lobby.player(id).ok_or(LobbyError::NotAPlayer)?;
+            lobby.check_owner(id)?;
             lobby.check_gathering()?;
             if lobby.players.len() < MIN_PLAYERS {
                 return Err(LobbyError::NotEnoughPlayers);
@@ -509,10 +562,10 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn starting_needs_three_players_and_a_player_to_do_it() {
+    async fn starting_needs_three_players_and_the_owner() {
         let lobbies = Lobbies::default();
         let (code, ann) = lobbies.create("Ann").unwrap();
-        lobbies.join(&code, None, "Bob").unwrap();
+        let bob = lobbies.join(&code, None, "Bob").unwrap();
         assert_eq!(
             lobbies.start(&code, &ann),
             Err(LobbyError::NotEnoughPlayers)
@@ -522,6 +575,7 @@ mod tests {
             lobbies.start(&code, &"stranger".into()),
             Err(LobbyError::NotAPlayer)
         );
+        assert_eq!(lobbies.start(&code, &bob), Err(LobbyError::NotOwner));
         lobbies.start(&code, &ann).unwrap();
     }
 
@@ -549,6 +603,52 @@ mod tests {
         assert_eq!(lobbies.join(&code, None, "Dan"), Err(started));
         assert_eq!(lobbies.rename(&code, &ids[0], "Zed"), Err(started));
         assert_eq!(lobbies.start(&code, &ids[0]), Err(started));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ownership_passes_on_when_the_owner_leaves() {
+        let lobbies = Lobbies::default();
+        let (code, [ann, bob, _], mut connections) = three_players(&lobbies);
+        let is_owner = |id| gathering(&lobbies, &code, Some(id)).you_are_owner;
+        assert!(is_owner(&ann));
+        connections.remove(0);
+        sleep(secs(29)).await;
+        assert!(is_owner(&ann) && !is_owner(&bob));
+        sleep(secs(2)).await;
+        assert!(is_owner(&bob));
+
+        let ann = lobbies.join(&code, Some(&ann), "Ann").unwrap();
+        assert!(!is_owner(&ann));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_kicked_player_leaves_at_once_and_may_rejoin() {
+        let lobbies = Lobbies::default();
+        let (code, [ann, bob, _], _connections) = three_players(&lobbies);
+        let seat = gathering(&lobbies, &code, None).players[1].seat;
+        lobbies.kick(&code, &ann, seat).unwrap();
+        assert_eq!(names(&lobbies, &code), ["Ann", "Cat"]);
+        let view = gathering(&lobbies, &code, Some(&bob));
+        assert!(view.you_were_kicked && view.your_name.is_none());
+
+        let bob = lobbies.join(&code, Some(&bob), "Bob").unwrap();
+        assert_eq!(names(&lobbies, &code), ["Ann", "Cat", "Bob"]);
+        assert!(!gathering(&lobbies, &code, Some(&bob)).you_were_kicked);
+        // A late click on the old seat must not hit the new one.
+        lobbies.kick(&code, &ann, seat).unwrap();
+        assert_eq!(names(&lobbies, &code), ["Ann", "Cat", "Bob"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn only_the_owner_kicks_and_never_themselves_or_mid_game() {
+        let lobbies = Lobbies::default();
+        let (code, [ann, bob, _], _connections) = three_players(&lobbies);
+        let players = gathering(&lobbies, &code, None).players;
+        let kick = |id, player: usize| lobbies.kick(&code, id, players[player].seat);
+        assert_eq!(kick(&bob, 2), Err(LobbyError::NotOwner));
+        assert_eq!(kick(&ann, 0), Err(LobbyError::CannotKickYourself));
+        lobbies.start(&code, &ann).unwrap();
+        assert_eq!(kick(&ann, 1), Err(LobbyError::AlreadyStarted));
     }
 
     #[tokio::test(start_paused = true)]

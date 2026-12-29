@@ -33,6 +33,7 @@ pub fn routes() -> Router<AppState> {
         .route("/traitor/{code}/join", get(join_link).post(join))
         .route("/traitor/{code}/name", post(rename))
         .route("/traitor/{code}/start", post(start))
+        .route("/traitor/{code}/kick/{seat}", post(kick))
         .route("/traitor/{code}/live", get(live))
 }
 
@@ -51,6 +52,7 @@ struct LobbyTemplate {
     name: String,
     notice: Option<String>,
     has_joined: bool,
+    is_owner: bool,
     players: Vec<PlayerView>,
     players_needed: usize,
 }
@@ -61,6 +63,7 @@ struct LobbyTemplate {
 struct LiveTemplate {
     code: String,
     has_joined: bool,
+    is_owner: bool,
     players: Vec<PlayerView>,
     players_needed: usize,
 }
@@ -102,8 +105,11 @@ impl IntoResponse for LobbyError {
     fn into_response(self) -> Response {
         let status = match self {
             Self::NoSuchLobby => StatusCode::NOT_FOUND,
-            Self::NotAPlayer => StatusCode::FORBIDDEN,
-            Self::AlreadyStarted | Self::NotEnoughPlayers | Self::NameTaken => StatusCode::CONFLICT,
+            Self::NotAPlayer | Self::NotOwner => StatusCode::FORBIDDEN,
+            Self::AlreadyStarted
+            | Self::NotEnoughPlayers
+            | Self::NameTaken
+            | Self::CannotKickYourself => StatusCode::CONFLICT,
             Self::NameEmpty => StatusCode::UNPROCESSABLE_ENTITY,
         };
         (status, self.to_string()).into_response()
@@ -181,7 +187,23 @@ async fn start(
     let Some(id) = player_id(&headers) else {
         return LobbyError::NotAPlayer.into_response();
     };
-    match state.lobbies.start(&code, &id) {
+    no_content(state.lobbies.start(&code, &id))
+}
+
+async fn kick(
+    State(state): State<AppState>,
+    Path((code, seat)): Path<(String, u32)>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(id) = player_id(&headers) else {
+        return LobbyError::NotAPlayer.into_response();
+    };
+    no_content(state.lobbies.kick(&code, &id, seat))
+}
+
+/// The outcome shows up through the live connection, so success says nothing.
+fn no_content(result: Result<(), LobbyError>) -> Response {
+    match result {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => error.into_response(),
     }
@@ -225,6 +247,7 @@ fn render_live(code: String, page_joined: bool, view: LobbyView) -> String {
         LobbyView::Gathering(lobby) if lobby.your_name.is_some() == page_joined => LiveTemplate {
             code,
             has_joined: page_joined,
+            is_owner: lobby.you_are_owner,
             players: lobby.players,
             players_needed: lobby.players_needed,
         }
@@ -270,13 +293,18 @@ fn gathering_template(
     let has_joined = lobby.your_name.is_some();
     let (name, notice) = match rejected {
         Some(rejected) => (rejected.name, Some(rejected.reason.to_string())),
-        None => (lobby.your_name.unwrap_or_default(), None),
+        None => {
+            let kicked = "The owner removed you. You can join again.";
+            let notice = lobby.you_were_kicked.then(|| kicked.to_string());
+            (lobby.your_name.unwrap_or_default(), notice)
+        }
     };
     LobbyTemplate {
         code,
         name,
         notice,
         has_joined,
+        is_owner: lobby.you_are_owner,
         players: lobby.players,
         players_needed: lobby.players_needed,
     }
@@ -436,6 +464,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_kicked_player_is_told_and_returned_to_the_form() {
+        let app = app();
+        let [mut ann, mut bob] = [(); 2].map(|_| Browser::new(&app));
+        let lobby = ann.create("name=Ann").await;
+        bob.page("POST", &format!("{lobby}/join"), "name=Bob").await;
+        let kick_ann = format!("{lobby}/kick/0");
+        let kick_bob = format!("{lobby}/kick/1");
+        assert!(ann.page("GET", &lobby, "").await.body.contains(&kick_bob));
+        assert!(!bob.page("GET", &lobby, "").await.body.contains("/kick/"));
+        let refused = bob.page("POST", &kick_ann, "").await;
+        assert_eq!(refused.status, StatusCode::FORBIDDEN);
+        ann.page("POST", &kick_bob, "").await;
+        let page = bob.page("GET", &lobby, "").await;
+        assert!(page.body.contains("The owner removed you"));
+        assert!(page.body.contains("/join"));
+    }
+
+    #[tokio::test]
     async fn live_updates_escape_names() {
         let app = app();
         let mut ann = Browser::new(&app);
@@ -455,6 +501,8 @@ mod tests {
     fn live_updates_reload_a_page_drawn_for_someone_else() {
         let gathering = LobbyView::Gathering(Gathering {
             your_name: None,
+            you_are_owner: false,
+            you_were_kicked: false,
             players: vec![],
             players_needed: 3,
         });

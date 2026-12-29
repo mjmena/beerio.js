@@ -4,10 +4,19 @@
     {% for player in players %}
     <li class="bg-gray-50 p-3 rounded shadow-sm border flex items-center gap-2">
       <span class="font-medium flex-grow break-words min-w-0">{{ player.name }}</span>
+      {% if player.is_owner %}
+      <span class="text-xs bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">Owner</span>
+      {% endif %}
       {% if player.is_you %}
       <span class="text-xs bg-green-100 text-green-800 px-2 py-0.5 rounded-full">You</span>
       {% else if player.is_away %}
       <span class="text-xs bg-gray-200 text-gray-600 px-2 py-0.5 rounded-full">Away</span>
+      {% endif %}
+      {% if is_owner && !player.is_you %}
+      <button hx-post="/traitor/{{ code }}/kick/{{ player.seat }}" hx-swap="none" aria-label="Kick {{ player.name }}"
+        class="text-sm text-red-600 border border-red-200 hover:bg-red-50 px-3 py-1 rounded">
+        Kick
+      </button>
       {% endif %}
     </li>
     {% endfor %}
@@ -23,11 +32,14 @@
   <div class="text-center text-gray-500 italic p-4 bg-gray-100 rounded">
     Waiting for {{ players_needed }} more player{% if players_needed > 1 %}s{% endif %}
   </div>
+  {% else if !is_owner %}
+  <div class="text-center text-gray-500 italic p-4 bg-gray-100 rounded">
+    Waiting for the owner to start
+  </div>
   {% else %}
   <button hx-post="/traitor/{{ code }}/start" hx-swap="none"
     class="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-4 rounded-xl shadow-lg text-xl transform transition hover:scale-105 active:scale-95">
     START GAME
   </button>
-  <p class="text-center text-xs text-gray-400 mt-2">Anyone can press start when everyone is ready.</p>
   {% endif %}
 </div>
