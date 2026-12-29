@@ -1,0 +1,127 @@
+{# PROTOTYPE variant B, "Starting grid": no modes. One seed = one strip of track holding solo, co-op, loadout and traitor. #}
+{% macro extras(m) %}
+  {% if let Some(i) = m.item %}<img class="item" src="{{ i }}" alt="Your item">{% endif %}
+  {% if let Some(n) = m.number %}<p class="num">Race {{ n }}</p>{% endif %}
+  {% if !m.loadout.is_empty() %}<div class="mini">{% for x in m.loadout %}<figure><img src="{{ x.img }}" alt=""><figcaption>{{ x.name }}</figcaption></figure>{% endfor %}</div>{% endif %}
+  {% if !m.gacha.is_empty() %}<div class="mini g">{% for g in m.gacha %}<img src="{{ g }}" alt="">{% endfor %}</div>{% endif %}
+  {% if !m.details.is_empty() %}<ul>{% for d in m.details %}<li>{{ d|safe }}</li>{% endfor %}</ul>{% endif %}
+{% endmacro %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Beerio Kart</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;600;800;900&display=swap">
+<style>
+:root{--ph:52px;--road:#54585c;--dark:#2f3235;--paint:#fff;--red:#e0261b;--yel:#ffd21f;--kerb:14px}
+*{box-sizing:border-box;min-width:0;margin:0}
+html{scroll-padding-top:120px;scroll-behavior:smooth;background:var(--road)}
+body{color:var(--paint);font:500 18px/1.35 "Saira Condensed",system-ui,sans-serif;background:var(--road);max-width:760px;margin:auto;position:relative}
+/* kerbs down both edges */
+.track{min-height:calc(100dvh - 90px);padding-bottom:calc(var(--ph) + 90px)!important;padding:0 calc(var(--kerb) + 14px);background:repeating-linear-gradient(var(--red) 0 34px,#fff 0 68px) left/var(--kerb) 100% no-repeat,repeating-linear-gradient(#fff 0 34px,var(--red) 0 68px) right/var(--kerb) 100% no-repeat}
+a{color:inherit}
+em{font-style:normal;font-weight:800;color:var(--yel)}
+header{position:sticky;top:0;z-index:5;background:var(--dark);padding:10px 16px 0}
+.lights{display:flex;justify-content:center;gap:10px}
+.lights i{width:30px;height:30px;border-radius:50%;background:#17191b;box-shadow:inset 0 0 0 3px #4a4e52}
+.lights i.on{background:var(--red);box-shadow:inset 0 0 0 3px #ff8a80}
+header nav{display:grid;grid-template-columns:repeat(4,1fr);margin-top:4px}
+header nav a{text-align:center;text-decoration:none;font-weight:600;font-size:17px;padding:10px 0 12px}
+header nav a.here{box-shadow:inset 0 -4px var(--yel)}
+section{padding-top:26px}
+h2{font-weight:800;font-size:24px;line-height:1.1;margin-bottom:12px}
+/* a painted grid slot: front line plus two short side lines */
+.slot{position:relative;padding:14px 14px 18px;margin-bottom:18px;background:linear-gradient(#fff,#fff) top/100% 6px,linear-gradient(#fff,#fff) 0 0/6px 74px,linear-gradient(#fff,#fff) 100% 0/6px 74px;background-repeat:no-repeat}
+.slot h3{font-weight:900;font-size:clamp(34px,10.5vw,46px);line-height:.95;margin:4px 0 8px;text-wrap:balance}
+.slot p{font-size:21px;line-height:1.25;font-weight:600}
+.slot ul{padding-left:1.05em;margin-top:10px;display:grid;gap:4px}
+.item{width:120px;height:120px;object-fit:contain;display:block;margin:8px auto 0}
+.num{font-size:52px!important;font-weight:900!important;color:var(--yel);line-height:1!important;margin-top:8px}
+.mini{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:12px;text-align:center}
+.mini img{background:#fff;border-radius:8px;padding:4px;width:100%;height:58px;object-fit:contain}.mini figcaption{font-size:14px;line-height:1.1}
+
+.nest{border-top:6px dashed #fff;margin-top:16px;padding-top:12px}.nest h3{font-size:32px}
+/* loadout: two columns, right one a half-slot back, like a real grid */
+.grid{display:grid;grid-template-columns:1fr 1fr;column-gap:16px;padding-bottom:44px}
+.grid .slot{padding:12px 10px 0;margin-bottom:14px;text-align:center}
+.grid .slot:nth-child(even){transform:translateY(44px)}
+.grid img{background:#fff;padding:6px;margin-bottom:6px;width:100%;height:104px;object-fit:contain}
+.grid b{display:block;font-weight:800;font-size:20px;line-height:1.05;min-height:2.1em}
+.grid.who{padding-bottom:40px}.grid.who .slot{min-height:84px;text-align:left;padding:14px 14px 0;background-size:100% 6px,6px 50px,6px 50px}.grid.who b{font-size:28px;min-height:0}
+.go{position:fixed;z-index:6;left:50%;transform:translateX(-50%);bottom:calc(var(--ph) + 8px);width:min(calc(100% - 32px),480px);min-height:60px;border:0;border-radius:10px;background:var(--yel);color:#17191b;font:900 26px/1 "Saira Condensed",sans-serif;display:grid;place-items:center;text-decoration:none;cursor:pointer;box-shadow:0 6px 0 #a88500;touch-action:manipulation}
+.go:active{transform:translate(-50%,4px);box-shadow:0 2px 0 #a88500}
+.link{display:block;background:var(--dark);padding:16px;border-radius:10px;font-weight:800;font-size:21px;text-decoration:none;margin-top:12px;text-align:center}
+.chk{height:44px;margin:26px calc(-1*var(--kerb) - 14px) 0;background:repeating-conic-gradient(#fff 0 25%,#17191b 0 50%) 0 0/22px 22px}
+:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+details{border-top:3px solid #fff}summary{list-style:none;cursor:pointer;padding:12px 0;font-weight:800;font-size:23px;line-height:1.1}summary::-webkit-details-marker{display:none}
+details p,details ul{padding-bottom:12px}details ul{padding-left:1.1em}
+.code{font-weight:900;font-size:clamp(84px,28vw,130px);line-height:.9;letter-spacing:.02em}
+input{width:100%;font:800 24px "Saira Condensed",sans-serif;padding:10px 12px;border:0;border-radius:8px;margin:6px 0 24px}
+.flag{margin:26px calc(-1*var(--kerb) - 14px) 0;padding:44px 24px;background:#12833c}.flag.bad{background:var(--red)}
+.flag h1{font-weight:900;font-size:clamp(76px,25vw,120px);line-height:.85}.flag p{font-size:24px;font-weight:600;margin-top:14px}
+@media(min-width:700px){.solo{display:grid;grid-template-columns:1fr 1fr;gap:20px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header><div class="lights" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+<nav><a href="/{{ p.seed }}/solo?variant=B#solo" data-k="solo">Solo</a><a href="/{{ p.seed }}/coop?variant=B#coop" data-k="coop">Co-op</a><a href="/{{ p.seed }}/randomizer?variant=B#randomizer" data-k="randomizer">Loadout</a><a href="{% if p.view == "setup" || p.view == "lobby" || p.view == "role" %}/traitor/create?variant=B{% else %}#traitor{% endif %}" data-k="traitor">Traitor</a></nav></header>
+<main class="track" data-view="{{ p.view }}">
+{% if p.view == "all" %}
+  {% for s in p.all %}<section><h2>{{ s.title }}</h2>{% for m in s.rows %}<details><summary>{{ m.name }}</summary><p>{{ m.desc|safe }}</p>{% if !m.details.is_empty() %}<ul>{% for d in m.details %}<li>{{ d|safe }}</li>{% endfor %}</ul>{% endif %}</details>{% endfor %}</section>{% endfor %}
+{% else if p.view == "mission" %}
+  <section>{% for m in p.solo %}<div class="slot"><h3>{{ m.name }}</h3><p>{{ m.desc|safe }}</p>{% call extras(m) %}</div>{% endfor %}<a class="link" href="/all_missions?variant=B">All missions</a></section>
+{% else if p.view == "lobby" %}
+  <section><h2>Join with this code</h2><div class="code">{{ p.room }}</div></section>
+  <section><label>Your name<input id="nm" value="{{ p.me }}"></label><h2>{{ p.players.len() }} on the grid</h2>
+  <div class="grid who">{% for x in p.players %}<div class="slot"><b>{{ x }}</b>{% if *x == p.me %}you{% endif %}</div>{% endfor %}</div></section>
+  <a class="go" href="/traitor/{{ p.room }}/role?variant=B&as={{ p.deal }}">Lights out, start</a>
+{% else if p.view == "role" %}
+  <div class="flag{% if p.traitor %} bad{% endif %}"><h1>{% if p.traitor %}Traitor{% else %}Innocent{% endif %}</h1><p>{{ p.me }}, {% if p.traitor %}sabotage the mission. Don’t get caught.{% else %}complete the mission. Find the traitor.{% endif %}</p></div>
+  <section>{% for m in p.coop %}<div class="slot"><h3>{{ m.name }}</h3><p>{{ m.desc|safe }}</p>{% call extras(m) %}</div>{% endfor %}</section>
+{% else if p.view == "setup" %}
+  <section><div class="slot"><h3>One of you is the traitor</h3><p>Everyone shares a co-op mission. One person is secretly trying to sink it.</p></div></section>
+  <a class="go" href="/traitor/{{ p.room }}?variant=B">Open a lobby</a>
+{% else %}
+  <section id="solo"><h2>Solo: your two missions</h2><div class="solo">{% for m in p.solo %}<div class="slot"><h3>{{ m.name }}</h3><p>{{ m.desc|safe }}</p>{% call extras(m) %}</div>{% endfor %}</div></section>
+  <section id="coop"><h2>Co-op: the whole table</h2>{% for m in p.coop %}<div class="slot"><h3>{{ m.name }}</h3><p>{{ m.desc|safe }}</p>{% call extras(m) %}{% if let Some(n) = m.nested %}<div class="nest">This race<h3>{{ n.name }}</h3><p>{{ n.desc|safe }}</p>{% call extras(n) %}</div>{% endif %}</div>{% endfor %}</section>
+  <section id="randomizer"><h2>Loadout</h2><div class="grid">{% for x in p.loadout %}<div class="slot"><img src="{{ x.img }}" alt=""><b>{{ x.name }}</b></div>{% endfor %}</div></section>
+  <section id="traitor"><h2>Traitor</h2><p>Same co-op mission, but one of you is secretly trying to sink it.</p><a class="link" href="/traitor/{{ p.room }}?variant=B">Open a lobby</a></section>
+  <div class="chk"></div>
+  <a class="link" href="/all_missions?variant=B">All missions</a>
+  <button class="go" id="again">New race</button>
+{% endif %}
+</main>
+<script>{
+  const view = document.querySelector('main').dataset.view;
+  const lamps = [...document.querySelectorAll('.lights i')];
+  const links = [...document.querySelectorAll('header nav a')];
+  const mark = k => links.forEach(a => a.classList.toggle('here', a.dataset.k === k));
+  const quick = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  const secs = links.map(a => document.getElementById(a.dataset.k)).filter(Boolean);
+  let here = view;
+  if (secs.length) {
+    // One page: the header links scroll, and scrolling marks the link.
+    links.forEach(a => a.onclick = e => { e.preventDefault(); document.getElementById(a.dataset.k).scrollIntoView(); });
+    const spy = () => {
+      const end = innerHeight + scrollY >= document.documentElement.scrollHeight - 4;
+      here = (end ? secs.at(-1) : secs.filter(s => s.getBoundingClientRect().top < 200).at(-1) || secs[0]).id;
+      mark(here);
+    };
+    addEventListener('scroll', spy, {passive: true});
+    if (view !== 'solo') document.getElementById(view)?.scrollIntoView({behavior: 'instant'});
+    spy();
+  } else if (['setup', 'lobby', 'role'].includes(view)) mark('traitor');
+  const again = document.getElementById('again');
+  if (again) again.onclick = () => {
+    again.disabled = true;
+    const mode = here === 'traitor' ? 'solo' : here;
+    const go = () => location.href = `/${Math.floor(Math.random() * 1e6)}/${mode}?variant=B`;
+    if (quick) return go();
+    lamps.forEach((l, i) => setTimeout(() => l.classList.add('on'), i * 110));
+    setTimeout(go, 680); // lights out = the new page
+  };
+  addEventListener('pageshow', () => { lamps.forEach(l => l.classList.remove('on')); if (again) again.disabled = false; });
+}</script>
+{% include "prototype/switcher.html" %}
+</body></html>

@@ -213,6 +213,7 @@
     document.body.addEventListener('htmx:afterSwap', updatePillsFromUrl);
     document.body.addEventListener('htmx:pushedIntoHistory', updatePillsFromUrl);
   </script>
+  {% if crate::prototype::ENABLED %}{% include "prototype/switcher.html" %}{% endif %}
 </body>
 
 </html>

@@ -1,0 +1,153 @@
+{# PROTOTYPE variant A, "Poured glass": one mission fills the phone; every mode is a different beer. #}
+{% macro extras(m) %}
+  {% if let Some(i) = m.item %}<img class="item" src="{{ i }}" alt="Your item">{% endif %}
+  {% if let Some(n) = m.number %}<p class="num">Race {{ n }}</p>{% endif %}
+  {% if !m.loadout.is_empty() %}<div class="kit">{% for x in m.loadout %}<figure><img src="{{ x.img }}" alt=""><figcaption>{{ x.name }}</figcaption></figure>{% endfor %}</div>{% endif %}
+  {% if !m.gacha.is_empty() %}<div class="gacha">{% for g in m.gacha %}<img src="{{ g }}" alt="">{% endfor %}</div>{% endif %}
+  {% if !m.details.is_empty() %}<ul>{% for d in m.details %}<li>{{ d|safe }}</li>{% endfor %}</ul>{% endif %}
+{% endmacro %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Beerio Kart</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap">
+<style>
+:root{--ph:52px;--ink:#2d1503;--sky:#8ed2f0;--top:#ffcf3a;--low:#f09a0c;--on:var(--ink)}
+.coop{--top:#ee7434;--low:#b93412;--on:#fff}
+.randomizer{--top:#fff0a3;--low:#f6d25a}
+.setup,.lobby,.role{--top:#4a2411;--low:#1e0c05;--on:#fff3dc}
+*{box-sizing:border-box;min-width:0;margin:0}
+html,body{height:100%}
+body{background:var(--sky);color:var(--ink);font:500 16px/1.4 "M PLUS Rounded 1c",system-ui,sans-serif;display:flex;flex-direction:column;padding-bottom:var(--ph);overflow:hidden}
+a{color:inherit;text-decoration:none}
+h1,.num,.code,.word{font-family:"Dela Gothic One",system-ui,sans-serif;font-weight:400;line-height:1.08}
+em{font-style:normal;font-weight:800;text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:3px}
+/* the bar: glasses side by side, swipe for the next one */
+.bar{flex:1;min-height:0;display:flex;gap:44px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;padding:14px 52px 10px 18px;scrollbar-width:none;background:linear-gradient(transparent calc(100% - 46px),#c4702e 0 calc(100% - 40px),#9c5120 0)}
+.stein{flex:0 0 min(100%,430px);height:100%;position:relative;scroll-snap-align:start;scroll-margin-left:18px}
+.stein::after{content:"";position:absolute;left:calc(100% - 7px);top:24%;width:40px;height:42%;border:11px solid #e9f8ff;border-left:0;border-radius:0 30px 30px 0;box-shadow:inset -3px 0 0 #b9deee}
+.glass{position:absolute;inset:0;z-index:1;border:7px solid #e9f8ff;border-bottom-width:20px;border-radius:14px 14px 30px 30px;background:#d5f0fb;overflow:hidden}
+.fill{position:absolute;inset:0;display:flex;flex-direction:column;background:linear-gradient(var(--top),var(--low))}
+.foam{position:relative;z-index:1;flex:none;background:#fffaf0;padding:10px 18px 20px;font-weight:800;font-size:15px;color:var(--ink);display:flex;justify-content:space-between}
+.foam::after{content:"";position:absolute;left:-10px;right:-10px;top:calc(100% - 10px);height:30px;background:radial-gradient(circle at 50% 30%,#fffaf0 17px,transparent 17.5px) 0 0/46px 30px repeat-x,radial-gradient(circle at 50% 15%,#fffaf0 14px,transparent 14.5px) 21px 0/34px 30px repeat-x}
+.in{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:44px 20px 20px;color:var(--on);display:flex;flex-direction:column;gap:16px}
+.in>:first-child{margin-top:auto}.in>:last-child{margin-bottom:auto}
+.in>*{flex:none}
+h1{font-size:clamp(34px,11vw,48px);text-wrap:balance;overflow-wrap:break-word}
+h1.long{font-size:clamp(26px,8vw,36px)}
+.say{font-size:21px;line-height:1.35;font-weight:700}
+ul{padding-left:1.1em;display:grid;gap:6px}
+.item{width:150px;height:150px;object-fit:contain;align-self:center}
+.num{font-size:64px}
+.kit{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.kit figure{background:#fffaf0;color:var(--ink);border-radius:16px;padding:8px;text-align:center}
+.kit img{width:100%;height:76px;object-fit:contain}
+.kit figcaption{font-weight:800;font-size:14px;line-height:1.2}
+.kit.big{flex:1 0 auto;grid-auto-rows:1fr}.kit.big figure{display:flex;flex-direction:column;justify-content:center}.kit.big img{height:clamp(84px,15vh,150px)}.kit.big figcaption{font-size:16px;padding-top:6px}
+.gacha{display:flex;flex-wrap:wrap;gap:6px}.gacha img{width:52px;height:52px;padding:5px;background:#fffaf0;border-radius:12px;object-fit:contain}
+.now{background:#fffaf0;color:var(--ink);border-radius:18px;padding:14px;display:grid;gap:8px}
+.now h2{font-size:22px;line-height:1.15;font-weight:800}
+/* thumb zone */
+.pour{display:flex;gap:8px;padding:10px 16px 8px;background:#9c5120}
+.pour>*{flex:1;border:0;border-radius:18px;background:#fffaf0;color:var(--ink);font:800 20px/1 "M PLUS Rounded 1c",system-ui,sans-serif;min-height:56px;display:grid;place-items:center;cursor:pointer;box-shadow:0 4px 0 #5f2c0c;touch-action:manipulation}
+.pour>:active{transform:translateY(3px);box-shadow:0 1px 0 #5f2c0c}
+nav{display:grid;grid-template-columns:repeat(5,1fr);background:#9c5120;padding:2px 8px 8px;color:#fff}
+nav a{display:grid;justify-items:center;gap:4px;padding:6px 0;font-weight:700;font-size:13px;border-radius:12px}
+nav i{width:20px;height:24px;border:2px solid #fff;border-top:6px solid #fffaf0;border-radius:3px 3px 6px 6px;background:var(--low)}
+nav a[aria-current]{background:#5f2c0c}
+:focus-visible{outline:3px solid #0b4f7a;outline-offset:2px}
+/* menu */
+.menu{flex:1;overflow-y:auto;background:#fffaf0;padding:20px 18px 30px}
+.menu h1{margin-bottom:8px}.menu h2{font-size:20px;font-weight:800;margin:24px 0 4px}
+details{border-top:2px solid #edd9b4}summary{list-style:none;padding:12px 0;font-weight:700;font-size:18px;cursor:pointer}summary::-webkit-details-marker{display:none}
+details p{font-size:16px;padding-bottom:10px}details ul{padding-bottom:14px}
+.people{list-style:none;padding:0;font-size:24px;font-weight:800;gap:2px}
+.people small{font-size:14px;font-weight:700;opacity:.75}
+.code{font-size:clamp(52px,18vw,76px);letter-spacing:.04em}
+input{width:100%;font:700 18px "M PLUS Rounded 1c",sans-serif;padding:12px 14px;border:0;border-radius:14px;background:#fffaf0;color:var(--ink)}
+label{font-weight:700;display:grid;gap:6px}
+.secret{display:none;gap:16px}.show .secret{display:grid}.show .cover{display:none}
+.word{font-size:clamp(38px,12.5vw,56px)}
+#hold{user-select:none;-webkit-user-select:none;touch-action:none}
+@media(max-height:720px){.randomizer .in{padding:26px 14px 10px}.kit.big img{height:64px}.kit.big figcaption{font-size:14px}}
+@media(min-width:760px){.bar{justify-content:center;gap:70px}nav,.pour{padding-inline:calc(50vw - 260px)}.menu{padding-inline:calc(50vw - 300px)}}
+@media(prefers-reduced-motion:no-preference){.fill{animation:pour .8s cubic-bezier(.2,.8,.3,1) both}.stein+.stein .fill{animation-delay:.12s}.drain .fill{animation:drain .3s ease-in both}}
+@keyframes pour{from{transform:translateY(100%)}}@keyframes drain{to{transform:translateY(105%)}}
+</style>
+</head>
+<body class="{{ p.view }}">
+{% if p.view == "all" %}
+<main class="menu"><h1>The menu</h1>
+{% for s in p.all %}<h2>{{ s.title }}</h2>{% for m in s.rows %}<details><summary>{{ m.name }}</summary><p>{{ m.desc|safe }}</p>{% if !m.details.is_empty() %}<ul>{% for d in m.details %}<li>{{ d|safe }}</li>{% endfor %}</ul>{% endif %}</details>{% endfor %}{% endfor %}
+</main>
+{% else %}
+<main class="bar">
+{% if p.view == "solo" || p.view == "mission" %}
+  {% for m in p.solo %}<section class="stein"><div class="glass"><div class="fill">
+    <div class="foam"><span>{% if p.solo.len() > 1 %}Mission {{ loop.index }} of {{ p.solo.len() }}{% else %}Mission{% endif %}</span>{% if !loop.last %}<span>Swipe for the next</span>{% endif %}</div>
+    <div class="in"><h1{% if m.long %} class="long"{% endif %}>{{ m.name }}</h1><p class="say">{{ m.desc|safe }}</p>{% call extras(m) %}</div>
+  </div></div></section>{% endfor %}
+{% else if p.view == "coop" %}
+  {% for m in p.coop %}<section class="stein"><div class="glass"><div class="fill">
+    <div class="foam"><span>Whole table, whole Grand Prix</span></div>
+    <div class="in"><h1{% if m.long %} class="long"{% endif %}>{{ m.name }}</h1><p class="say">{{ m.desc|safe }}</p>{% call extras(m) %}
+    {% if let Some(n) = m.nested %}<div class="now"><b>This race</b><h2>{{ n.name }}</h2><p>{{ n.desc|safe }}</p>{% call extras(n) %}</div>{% endif %}</div>
+  </div></div></section>{% endfor %}
+{% else if p.view == "randomizer" %}
+  <section class="stein"><div class="glass"><div class="fill"><div class="foam"><span>Your loadout</span></div>
+    <div class="in"><div class="kit big">{% for x in p.loadout %}<figure><img src="{{ x.img }}" alt=""><figcaption>{{ x.name }}</figcaption></figure>{% endfor %}</div></div></div></div></section>
+{% else if p.view == "setup" %}
+  <section class="stein"><div class="glass"><div class="fill"><div class="foam"><span>Traitor mode</span></div>
+    <div class="in"><h1>One of you is the traitor</h1><p class="say">Everyone shares a co-op mission. One person is secretly trying to sink it.</p></div></div></div></section>
+{% else if p.view == "lobby" %}
+  <section class="stein"><div class="glass"><div class="fill"><div class="foam"><span>Tap the code to copy the link</span></div>
+    <div class="in"><button class="code" id="copy" style="all:unset;cursor:pointer;font:400 clamp(52px,17vw,76px)/1 'Dela Gothic One',sans-serif">{{ p.room }}</button>
+    <label>Your name<input id="nm" value="{{ p.me }}"></label>
+    <ul class="people">{% for x in p.players %}<li>{{ x }}{% if *x == p.me %} <small>you</small>{% endif %}</li>{% endfor %}</ul></div></div></div></section>
+{% else %}
+  <section class="stein" id="role"><div class="glass"><div class="fill"><div class="foam"><span>{{ p.me }}’s eyes only</span></div>
+    <div class="in"><div class="cover"><h1>Shield your screen</h1><p class="say" style="padding-top:14px">Then hold the button below. Let go and it hides again.</p></div>
+    <div class="secret"><p class="word">{% if p.traitor %}Traitor{% else %}Innocent{% endif %}</p><p class="say">{% if p.traitor %}Sabotage the mission. Don’t get caught.{% else %}Complete the mission. Find the traitor.{% endif %}</p></div>
+    {% for m in p.coop %}<div class="now"><b>The mission</b><h2>{{ m.name }}</h2><p>{{ m.desc|safe }}</p></div>{% endfor %}</div></div></div></section>
+{% endif %}
+</main>
+{% endif %}
+{% if p.view == "setup" %}<div class="pour"><a href="/traitor/{{ p.room }}?variant=A">Open a lobby</a></div>
+{% else if p.view == "lobby" %}<div class="pour"><a href="/traitor/{{ p.room }}/role?variant=A&as={{ p.deal }}">Everyone’s in, start</a></div>
+{% else if p.view == "role" %}<div class="pour"><button id="hold">Hold to see your role</button></div>
+{% else if p.view == "mission" %}<div class="pour"><a href="/{{ p.seed }}/solo?variant=A">Back to my missions</a></div>
+{% else if p.view != "all" %}<div class="pour"><button id="again">Pour another</button></div>{% endif %}
+<nav>
+  <a href="/{{ p.seed }}/solo?variant=A"{% if p.view == "solo" || p.view == "mission" %} aria-current="page"{% endif %}><i style="background:#f7ad1b"></i>Solo</a>
+  <a class="coop" href="/{{ p.seed }}/coop?variant=A"{% if p.view == "coop" %} aria-current="page"{% endif %}><i></i>Co-op</a>
+  <a class="randomizer" href="/{{ p.seed }}/randomizer?variant=A"{% if p.view == "randomizer" %} aria-current="page"{% endif %}><i></i>Loadout</a>
+  <a class="setup" href="/traitor/create?variant=A"{% if p.view == "setup" || p.view == "lobby" || p.view == "role" %} aria-current="page"{% endif %}><i></i>Traitor</a>
+  <a href="/all_missions?variant=A"{% if p.view == "all" %} aria-current="page"{% endif %}><i style="background:none;border-top-width:2px"></i>Menu</a>
+</nav>
+<script>{
+  const $ = id => document.getElementById(id);
+  if ($('again')) $('again').onclick = () => {
+    document.body.classList.add('drain');
+    const mode = location.pathname.split('/')[2];
+    setTimeout(() => location.href = `/${Math.floor(Math.random() * 1e6)}/${mode}?variant=A`, 280);
+  };
+  addEventListener('pageshow', () => document.body.classList.remove('drain'));
+  if ($('hold')) {
+    const set = on => $('role').classList.toggle('show', on);
+    const h = $('hold');
+    h.onpointerdown = () => set(true);
+    h.onpointerup = h.onpointercancel = h.onpointerleave = h.onblur = () => set(false);
+    h.onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') set(true); };
+    h.onkeyup = () => set(false);
+    h.oncontextmenu = e => e.preventDefault();
+  }
+  if ($('copy')) $('copy').onclick = async e => {
+    const old = e.target.textContent;
+    try { await navigator.clipboard.writeText(location.origin + location.pathname); e.target.textContent = 'Copied'; }
+    catch { e.target.textContent = 'No copy'; }
+    setTimeout(() => e.target.textContent = old, 1200);
+  };
+}</script>
+{% include "prototype/switcher.html" %}
+</body></html>

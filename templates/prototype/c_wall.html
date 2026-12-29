@@ -1,0 +1,108 @@
+{# PROTOTYPE variant C, "The wall": every option is always on screen; the draw blows up the ones you got. Tap any name to read it. #}
+{% macro names(rows) %}{% for m in rows.iter() %}<article class="m{% if m.on %} on hit{% endif %}"><button>{{ m.name }}</button><div class="body"><p>{{ m.desc|safe }}</p>
+  {% if let Some(i) = m.item %}<img class="item" src="{{ i }}" alt="Your item">{% endif %}
+  {% if let Some(n) = m.number %}<p class="num">Race {{ n }}</p>{% endif %}
+  {% if !m.loadout.is_empty() %}<div class="kit">{% for x in m.loadout %}<figure><img src="{{ x.img }}" alt=""><figcaption>{{ x.name }}</figcaption></figure>{% endfor %}</div>{% endif %}
+  {% if !m.gacha.is_empty() %}<div class="kit g">{% for g in m.gacha %}<img src="{{ g }}" alt="">{% endfor %}</div>{% endif %}
+  {% if !m.details.is_empty() %}<ul>{% for d in m.details %}<li>{{ d|safe }}</li>{% endfor %}</ul>{% endif %}</div></article> {% endfor %}{% endmacro %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Beerio Kart</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Extra+Condensed:wght@600;800;900&family=Sofia+Sans:wght@500;700&display=swap">
+<style>
+:root{--ph:52px;--ink:#1a1030;--quiet:#6f6880;--hit:#ff3d2e;--peek:#ffe14d;--g:16px}
+.coop{--hit:#0a5cff}.randomizer{--hit:#ffc400}.setup,.lobby,.role{--hit:#1a1030}
+*{box-sizing:border-box;min-width:0;margin:0}
+body{background:#fff;color:var(--ink);font:500 17px/1.4 "Sofia Sans",system-ui,sans-serif;padding-bottom:calc(var(--ph) + 84px);overflow-x:clip}
+a{color:inherit;text-decoration:none}
+em{font-style:normal;font-weight:700;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px}
+.tabs{position:sticky;top:0;z-index:4;background:#fff;display:flex;justify-content:space-between;padding:4px var(--g)}
+.tabs a{font:800 23px/1 "Sofia Sans Extra Condensed",sans-serif;padding:12px 2px;color:var(--quiet)}
+.tabs a[aria-current]{color:var(--ink);box-shadow:inset 0 -4px var(--ink)}
+h2{font:700 15px/1.2 "Sofia Sans",sans-serif;padding:18px var(--g) 4px}
+.wall{padding:4px var(--g) 12px;font:800 27px/1.22 "Sofia Sans Extra Condensed",sans-serif;color:var(--quiet);max-width:900px;margin:auto}
+.m{display:inline}.m>button{all:unset;cursor:pointer;margin-right:.42em}
+.m>button:focus-visible{outline:3px solid #0a5cff}
+.body{display:none}
+.m.on{display:block;margin:8px calc(-1*var(--g));padding:14px var(--g) 18px;background:var(--peek);color:var(--ink)}
+.m.on>button{font-size:clamp(50px,16.5vw,84px);font-weight:900;line-height:.86;margin:0;display:block;text-wrap:balance}
+.m.on .body{display:grid;gap:10px;font:500 19px/1.35 "Sofia Sans",sans-serif;padding-top:10px}
+.m.hit.on{background:var(--hit);color:#fff}
+.solo .m.hit.on,.mission .m.hit.on{color:#210300}
+.m.flash>button{background:var(--ink);color:#fff}
+.body ul{padding-left:1.1em;font-size:16px;display:grid;gap:4px}
+.item{width:130px;height:130px;object-fit:contain}
+.num{font:900 60px/1 "Sofia Sans Extra Condensed",sans-serif}
+.kit{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;text-align:center}.kit figure,.kit.g img{background:#fff;color:var(--ink);padding:6px 4px;border-radius:6px}
+.kit img{width:100%;height:58px;object-fit:contain}.kit figcaption{font-size:13px;line-height:1.15;font-weight:700}
+/* loadout: every part in the game, yours four times the size */
+.parts{display:grid;grid-template-columns:repeat(14,1fr);grid-auto-rows:min(34px,(100dvh - 236px)/23);grid-auto-flow:dense;padding:3px 12px;max-width:560px;margin:auto}
+.parts img{width:100%;height:100%;object-fit:contain;padding:1px;opacity:.55}
+.parts figure{grid-column:span 6;grid-row:span 4;background:var(--hit);display:flex;flex-direction:column;padding:4px 6px 6px;text-align:center}
+.parts figure img{flex:1;min-height:0;opacity:1;background:#fff;padding:3px;margin-bottom:5px}
+.parts figcaption{font:900 23px/.95 "Sofia Sans Extra Condensed",sans-serif}
+.go{position:fixed;z-index:5;left:50%;transform:translateX(-50%);bottom:calc(var(--ph) + 8px);width:min(calc(100% - 32px),460px);min-height:60px;border:0;border-radius:99px;background:var(--ink);color:#fff;font:900 30px/1 "Sofia Sans Extra Condensed",sans-serif;display:grid;place-items:center;cursor:pointer;box-shadow:0 0 0 5px #fff;touch-action:manipulation}
+.setup .go,.lobby .go{background:var(--hit)}
+.go:active{transform:translate(-50%,2px)}
+.shout{font:900 clamp(84px,29vw,150px)/.9 "Sofia Sans Extra Condensed",sans-serif;padding:22px var(--g) 14px}
+.lead{padding:0 var(--g) 16px;font-size:20px;max-width:34em}
+.names{font-size:clamp(46px,15vw,80px);line-height:.95}.names span{margin-right:.3em}.names .me{color:var(--ink)}
+label{display:block;padding:0 var(--g) 12px;font-weight:700}input{display:block;width:100%;margin-top:6px;font:700 19px "Sofia Sans",sans-serif;padding:12px;border:3px solid var(--ink);border-radius:8px;color:var(--ink)}
+.you{background:#0a8f4a;color:#fff;margin:6px calc(-1*var(--g));padding:16px var(--g) 20px;display:block}.you.bad{background:#e0201b}
+.you b{display:block;font-size:clamp(88px,30vw,170px);line-height:.8;font-weight:900}.you p{font:500 20px/1.35 "Sofia Sans",sans-serif;padding-top:14px}
+</style>
+</head>
+<body class="{{ p.view }}">
+<nav class="tabs">
+  <a href="/{{ p.seed }}/solo?variant=C"{% if p.view == "solo" || p.view == "mission" %} aria-current="page"{% endif %}>Solo</a>
+  <a href="/{{ p.seed }}/coop?variant=C"{% if p.view == "coop" %} aria-current="page"{% endif %}>Co-op</a>
+  <a href="/{{ p.seed }}/randomizer?variant=C"{% if p.view == "randomizer" %} aria-current="page"{% endif %}>Loadout</a>
+  <a href="/traitor/create?variant=C"{% if p.view == "setup" || p.view == "lobby" || p.view == "role" %} aria-current="page"{% endif %}>Traitor</a>
+  <a href="/all_missions?variant=C"{% if p.view == "all" %} aria-current="page"{% endif %}>Everything</a>
+</nav>
+<main>
+{% if p.view == "solo" %}{% for s in p.all %}{% if s.id == "solo" %}<div class="wall">{% call names(s.rows) %}</div>{% endif %}{% endfor %}
+{% else if p.view == "coop" %}{% for s in p.all %}{% if s.id == "coop" %}<div class="wall">{% call names(s.rows) %}</div>{% endif %}{% endfor %}
+  {% for m in p.coop %}{% if m.nested.is_some() %}{% for s in p.all %}{% if s.id == "single" %}<h2>And for this race</h2><div class="wall">{% call names(s.rows) %}</div>{% endif %}{% endfor %}{% endif %}{% endfor %}
+{% else if p.view == "all" || p.view == "mission" %}{% for s in p.all %}<h2>{{ s.title }}</h2><div class="wall">{% call names(s.rows) %}</div>{% endfor %}
+{% else if p.view == "randomizer" %}{% for w in p.walls %}<div class="parts">{% for t in w %}{% if t.on %}<figure><img src="{{ t.img }}" alt=""><figcaption>{{ t.name }}</figcaption></figure>{% else %}<img src="{{ t.img }}" alt="{{ t.name }}">{% endif %}{% endfor %}</div>{% endfor %}
+{% else if p.view == "setup" %}<h1 class="shout">One of you is the traitor</h1><p class="lead">Everyone shares a co-op mission. One person is secretly trying to sink it.</p><a class="go" href="/traitor/{{ p.room }}?variant=C">Open a lobby</a>
+{% else if p.view == "lobby" %}<h1 class="shout">{{ p.room }}</h1><p class="lead">Read the code out, or send the link.</p><label>Your name<input id="nm" value="{{ p.me }}"></label>
+  <div class="wall names">{% for x in p.players %}<span{% if *x == p.me %} class="me"{% endif %}>{{ x }}</span> {% endfor %}</div><a class="go" href="/traitor/{{ p.room }}/role?variant=C&as={{ p.deal }}">Everyone’s in, start</a>
+{% else %}<div class="wall names">{% for x in p.players %}{% if *x == p.me %}<div class="you{% if p.traitor %} bad{% endif %}">{{ x }}, you’re<b>{% if p.traitor %}Traitor{% else %}Innocent{% endif %}</b><p>{% if p.traitor %}Sabotage the mission. Don’t get caught.{% else %}Complete the mission. Find the traitor.{% endif %}</p></div>{% else %}<span>{{ x }}?</span> {% endif %}{% endfor %}</div>
+  {% for m in p.coop %}<h2>The mission</h2><div class="wall"><article class="m on"><button>{{ m.name }}</button><div class="body"><p>{{ m.desc|safe }}</p></div></article></div>{% endfor %}
+{% endif %}
+</main>
+{% if p.view == "solo" || p.view == "coop" || p.view == "randomizer" %}<button class="go" id="again">Draw again</button>{% endif %}
+<script>{
+  const hits = [...document.querySelectorAll('.m.hit')];
+  const all = [...document.querySelectorAll('.m')];
+  all.forEach(m => m.firstElementChild.onclick = () => m.classList.toggle('on'));
+  const show = () => {
+    const h = document.querySelector('.m.hit');
+    if (!h) return;
+    const r = h.getBoundingClientRect();
+    if (r.bottom > innerHeight - 140) scrollBy({top: r.top - 90, behavior: 'smooth'});
+  };
+  const drawn = sessionStorage.getItem('proto-draw');
+  sessionStorage.removeItem('proto-draw');
+  if (drawn && hits.length && !matchMedia('(prefers-reduced-motion:reduce)').matches) {
+    // Run a highlight over the names, then land on the real picks.
+    hits.forEach(h => h.classList.remove('on'));
+    let n = 0;
+    const hop = setInterval(() => {
+      all.forEach(m => m.classList.remove('flash'));
+      if (n++ > 11) { clearInterval(hop); hits.forEach(h => h.classList.add('on')); return show(); }
+      hits.forEach(() => all[Math.floor(Math.random() * all.length)].classList.add('flash'));
+    }, 65);
+  } else show();
+  const again = document.getElementById('again');
+  if (again) again.onclick = () => {
+    sessionStorage.setItem('proto-draw', '1');
+    location.href = `/${Math.floor(Math.random() * 1e6)}/${location.pathname.split('/')[2]}?variant=C`;
+  };
+}</script>
+{% include "prototype/switcher.html" %}
+</body></html>

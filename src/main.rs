@@ -21,6 +21,7 @@ use tokio_stream::StreamExt;
 use std::convert::Infallible;
 
 mod model;
+mod prototype; // PROTOTYPE: ?variant=A|B|C, debug builds only
 mod state;
 
 use state::{AppState, Lobby, Player, LobbyStatus, LobbyEvent};
@@ -49,6 +50,7 @@ async fn main() {
         .route("/traitor/{room_id}/name/{old_name}", post(traitor_change_name_action))
         .route("/traitor/{room_id}/role", get(traitor_role_view))
         .nest_service("/assets", ServeDir::new("assets"))
+        .layer(axum::middleware::from_fn_with_state(state.clone(), prototype::layer))
         .with_state(state);
 
     let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();

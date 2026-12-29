@@ -1,0 +1,31 @@
+<!-- PROTOTYPE switcher: not part of any design. Variants keep --ph px clear for it. -->
+<style>
+  #proto{position:fixed;z-index:999;bottom:6px;left:50%;transform:translateX(-50%);display:flex;align-items:center;background:#000;color:#fff;border:2px solid #fff;border-radius:99px;font:600 13px/1 system-ui,sans-serif;box-shadow:0 2px 10px #0006}
+  #proto button{all:unset;cursor:pointer;width:44px;height:36px;text-align:center;font-size:18px}
+  #proto button:focus-visible{outline:2px solid #6cf;border-radius:99px}
+  #proto span{width:136px;text-align:center;white-space:nowrap}
+</style>
+<div id="proto"><button aria-label="Previous design">←</button><span></span><button aria-label="Next design">→</button></div>
+<script>{
+  const keys = ['', 'A', 'B', 'C'];
+  const names = {'': 'Current', A: 'A: Poured glass', B: 'B: Starting grid', C: 'C: The wall'};
+  const cur = () => new URLSearchParams(location.search).get('variant') || '';
+  const box = document.getElementById('proto');
+  box.querySelector('span').textContent = names[cur()] ?? 'Current';
+  const go = d => {
+    const k = keys[(keys.indexOf(cur()) + d + keys.length) % keys.length];
+    const u = new URL(location.href);
+    k ? u.searchParams.set('variant', k) : u.searchParams.delete('variant');
+    // The canned traitor room only exists inside the variants.
+    if (!k && u.pathname.startsWith('/traitor/')) { u.pathname = '/traitor/create'; u.search = ''; }
+    location.replace(u);
+  };
+  const [prev, next] = box.querySelectorAll('button');
+  prev.onclick = () => go(-1);
+  next.onclick = () => go(1);
+  addEventListener('keydown', e => {
+    if (e.target.closest?.('input,textarea,[contenteditable]') || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'ArrowLeft') go(-1);
+    if (e.key === 'ArrowRight') go(1);
+  });
+}</script>
