@@ -1,52 +1,17 @@
-<div class="h-full w-full flex flex-col p-4 bg-slate-50">
-  <div class="max-w-md w-full mx-auto flex-grow flex flex-col">
-    <div class="text-center mb-6">
-      <p class="text-sm text-gray-500">Share this link with friends!</p>
-      <div id="lobby-url" class="mt-2 p-2 bg-white rounded border font-mono text-center select-all cursor-pointer"></div>
-      <p class="mt-2 text-sm text-gray-500">
-        Lobby code: <span class="font-mono font-bold text-lg select-all">{{ code }}</span>
-      </p>
-      <script>
-        (() => {
-          const link = document.getElementById('lobby-url');
-          const url = window.location.origin + '/traitor/{{ code }}';
-          link.textContent = url;
-          link.onclick = async () => {
-            try {
-              await navigator.clipboard.writeText(url);
-              link.textContent = 'Copied!';
-            } catch (err) {
-              console.error('Failed to copy text: ', err);
-              link.textContent = 'Failed!';
-            }
-            setTimeout(() => { link.textContent = url; }, 1500);
-          };
-        })();
-      </script>
-    </div>
+{% extends "base.html" %}
 
-    <div class="bg-white p-6 rounded-lg shadow-md mb-6">
-      <h2 class="text-xl font-bold mb-4">Your Name</h2>
-      {% if has_joined %}
-      <form action="/traitor/{{ code }}/name" method="post" hx-post="/traitor/{{ code }}/name"
-        hx-trigger="change delay:500ms, submit" hx-target="#app-content" class="flex gap-2">
-      {% else %}
-      <form action="/traitor/{{ code }}/join" method="post" hx-post="/traitor/{{ code }}/join"
-        hx-target="#app-content" class="flex gap-2">
-      {% endif %}
-        <input type="text" name="name" value="{{ name }}" placeholder="Enter your name" aria-label="Your name"
-          class="flex-grow min-w-0 p-2 border rounded" required {% if !has_joined %}autofocus{% endif %}>
-        <button type="submit" class="bg-blue-600 text-white px-4 py-2 rounded font-bold hover:bg-blue-700">
-          {% if has_joined %}Update{% else %}Join{% endif %}
-        </button>
-      </form>
-      {% if let Some(notice) = notice %}
-      <p role="alert" class="mt-2 text-sm text-red-600">{{ notice }}</p>
-      {% endif %}
-    </div>
+{% block content %}
+<h1>{{ code }}</h1>
+<p class="lead">Send this link to everyone playing.<button class="link" id="copy" type="button" data-path="/traitor/{{ code }}"></button></p>
 
-    <div hx-ext="sse" sse-connect="/traitor/{{ code }}/live?joined={{ has_joined }}" sse-swap="lobby">
-      {% include "partials/lobby_live.html" %}
-    </div>
-  </div>
+<form class="name-form" action="/traitor/{{ code }}/{% if has_joined %}name{% else %}join{% endif %}" method="post">
+  <label for="name">Your name</label>
+  <input id="name" name="name" value="{{ name }}" maxlength="20" autocomplete="nickname" required>
+  <button type="submit">{% if has_joined %}Change{% else %}Join{% endif %}</button>
+  {% if let Some(notice) = notice %}<p class="problem" role="alert">{{ notice }}</p>{% endif %}
+</form>
+
+<div id="live" data-src="/traitor/{{ code }}/live?joined={{ has_joined }}">
+  {% include "partials/lobby_live.html" %}
 </div>
+{% endblock %}

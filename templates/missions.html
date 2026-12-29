@@ -1,0 +1,36 @@
+{% macro body(m) %}
+    <p>{{ m.description|safe }}</p>
+    {% if let Some(item) = m.item %}<div class="kit"><figure class="item"><img loading="lazy" src="{{ item.img }}" alt=""><figcaption>{{ item.name }}</figcaption></figure></div>{% endif %}
+    {% if let Some(number) = m.number %}<p class="number">Race {{ number }}</p>{% endif %}
+    {% if !m.loadout.is_empty() %}
+    <div class="kit">
+      {% for part in m.loadout %}<figure><img loading="lazy" src="{{ part.img }}" alt=""><figcaption>{{ part.name }}</figcaption></figure>{% endfor %}
+    </div>
+    {% endif %}
+    {% if !m.checklist.is_empty() %}
+    <div class="kit checklist{% if m.checklist.len() > 8 %} many{% endif %}">
+      {% for item in m.checklist %}<button type="button" aria-pressed="false" aria-label="{{ item.name }}"><img loading="lazy" src="{{ item.img }}" alt=""></button>{% endfor %}
+    </div>
+    <p class="count" aria-live="polite"><b>0</b> of {{ m.checklist.len() }} ticked</p>
+    {% endif %}
+    {% if !m.details.is_empty() %}
+    <button class="more" type="button">{{ m.details.len() }} more rule{% if m.details.len() > 1 %}s{% endif %}</button>
+    <ul>{% for detail in m.details %}<li>{{ detail|safe }}</li>{% endfor %}</ul>
+    {% endif %}
+{% endmacro %}
+
+{# A wall of mission names. Drawn ones are open and in colour; any other opens on tap. #}
+{% macro wall(missions) %}
+{% for m in missions.iter() %}
+<article class="mission{% if m.lit %} open drawn{% endif %}">
+  <button class="name" type="button" aria-expanded="{{ m.lit }}">{{ m.name }}</button>
+  <div class="body">
+    {% call body(m) %}
+    {% if let Some(single) = m.nested %}
+    <p class="single"><b>For this race: {{ single.name }}</b></p>
+    {% call body(single) %}
+    {% endif %}
+  </div>
+</article>
+{% endfor %}
+{% endmacro %}

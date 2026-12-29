@@ -1,45 +1,19 @@
-<div class="bg-white rounded-lg shadow p-4 mb-4">
-  <h2 class="text-lg font-semibold mb-4 border-b pb-2">Players Joined</h2>
-  <ul id="player-list" class="space-y-2">
-    {% for player in players %}
-    <li class="bg-gray-50 p-3 rounded shadow-sm border flex items-center gap-2">
-      <span class="font-medium flex-grow break-words min-w-0">{{ player.name }}</span>
-      {% if player.is_owner %}
-      <span class="text-xs bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">Owner</span>
-      {% endif %}
-      {% if player.is_you %}
-      <span class="text-xs bg-green-100 text-green-800 px-2 py-0.5 rounded-full">You</span>
-      {% else if player.is_away %}
-      <span class="text-xs bg-gray-200 text-gray-600 px-2 py-0.5 rounded-full">Away</span>
-      {% endif %}
-      {% if is_owner && !player.is_you %}
-      <button hx-post="/traitor/{{ code }}/kick/{{ player.seat }}" hx-swap="none" aria-label="Kick {{ player.name }}"
-        class="text-sm text-red-600 border border-red-200 hover:bg-red-50 px-3 py-1 rounded">
-        Kick
-      </button>
-      {% endif %}
-    </li>
-    {% endfor %}
-  </ul>
-</div>
-
-<div class="sticky bottom-0 pb-4">
-  {% if !has_joined %}
-  <div class="text-center text-gray-500 italic p-4 bg-gray-100 rounded">
-    Join to participate!
-  </div>
-  {% else if players_needed > 0 %}
-  <div class="text-center text-gray-500 italic p-4 bg-gray-100 rounded">
-    Waiting for {{ players_needed }} more player{% if players_needed > 1 %}s{% endif %}
-  </div>
-  {% else if !is_owner %}
-  <div class="text-center text-gray-500 italic p-4 bg-gray-100 rounded">
-    Waiting for the owner to start
-  </div>
-  {% else %}
-  <button hx-post="/traitor/{{ code }}/start" hx-swap="none"
-    class="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-4 rounded-xl shadow-lg text-xl transform transition hover:scale-105 active:scale-95">
-    START GAME
-  </button>
-  {% endif %}
-</div>
+{# Kicking and starting answer "204 No Content", so the page stays put and the change arrives live. #}
+<ul class="wall players">
+  {% for player in players %}
+  <li{% if player.is_you %} class="me"{% else if player.is_away %} class="away"{% endif %}>{{ player.name }}
+    {% if player.is_owner %}<small>owner</small>{% endif %}
+    {% if player.is_away %}<small>away</small>{% endif %}
+    {% if is_owner && !player.is_you %}<form action="/traitor/{{ code }}/kick/{{ player.seat }}" method="post"><button type="submit" aria-label="Kick {{ player.name }}">Kick</button></form>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% if has_joined %}
+{% if players_needed > 0 %}
+<p class="action note">Waiting for {{ players_needed }} more</p>
+{% else if is_owner %}
+<form action="/traitor/{{ code }}/start" method="post"><button class="action" type="submit">Everyone’s in, start</button></form>
+{% else %}
+<p class="action note">Waiting for the owner to start</p>
+{% endif %}
+{% endif %}

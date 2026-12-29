@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% import "missions.html" as missions_ui %}
+
+{% block content %}
+<div class="wall">{% call missions_ui::wall(missions) %}</div>
+{% if !singles.is_empty() %}
+<h2>And for this race</h2>
+<div class="wall">{% call missions_ui::wall(singles) %}</div>
+<!-- app.js moves Grand Prix names here when they would push the race mission off screen -->
+<div id="rest" hidden>
+  <h2>More Grand Prix missions</h2>
+  <div class="wall"></div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block action %}<button class="action" id="draw" type="button">Draw again</button>{% endblock %}

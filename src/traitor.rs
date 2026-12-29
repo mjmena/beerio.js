@@ -9,20 +9,19 @@ use axum::{
     },
     response::{
         sse::{Event, KeepAlive, Sse},
-        Html, IntoResponse, Redirect, Response,
+        IntoResponse, Redirect, Response,
     },
     routing::{get, post},
     Router,
 };
 use futures::stream;
-use rand::{rngs::StdRng, seq::SliceRandom, SeedableRng};
 use serde::Deserialize;
 use std::convert::Infallible;
 
 use crate::lobby::{Gathering, LobbyError, LobbyView, PlayerId, PlayerView, LOBBY_LIFETIME};
-use crate::model::Mission;
-use crate::render_response;
 use crate::state::AppState;
+use crate::view::{self, Card};
+use crate::{notice, page, random_seed};
 
 const PLAYER_COOKIE: &str = "beerio_player";
 
@@ -40,6 +39,8 @@ pub fn routes() -> Router<AppState> {
 #[derive(Template)]
 #[template(path = "traitor_setup.html")]
 struct SetupTemplate {
+    tab: &'static str,
+    seed: String,
     name: String,
     notice: Option<String>,
 }
@@ -47,6 +48,8 @@ struct SetupTemplate {
 #[derive(Template)]
 #[template(path = "traitor_lobby.html")]
 struct LobbyTemplate {
+    tab: &'static str,
+    seed: String,
     code: String,
     /// What the name field holds: the player's name, or a rejected attempt.
     name: String,
@@ -68,27 +71,23 @@ struct LiveTemplate {
     players_needed: usize,
 }
 
-/// Sent in place of the live part when the page around it is out of date.
-#[derive(Template)]
-#[template(
-    source = r##"<div hx-get="/traitor/{{ code }}" hx-trigger="load" hx-target="#app-content"></div>"##,
-    ext = "html"
-)]
-struct ReloadTemplate {
-    code: String,
-}
-
 #[derive(Template)]
 #[template(path = "traitor_role.html")]
 struct RoleTemplate {
+    tab: &'static str,
+    seed: String,
     is_traitor: bool,
     player_name: String,
-    mission: Mission,
+    /// The co-op mission, and the single race one if it comes with one.
+    missions: Vec<Card>,
 }
 
 #[derive(Template)]
 #[template(path = "traitor_closed.html")]
-struct ClosedTemplate;
+struct ClosedTemplate {
+    tab: &'static str,
+    seed: String,
+}
 
 #[derive(Deserialize)]
 struct NameForm {
@@ -112,7 +111,7 @@ impl IntoResponse for LobbyError {
             | Self::CannotKickYourself => StatusCode::CONFLICT,
             Self::NameEmpty => StatusCode::UNPROCESSABLE_ENTITY,
         };
-        (status, self.to_string()).into_response()
+        notice(status, "traitor", self, "Go back, or open a new lobby under Traitor.")
     }
 }
 
@@ -122,28 +121,21 @@ struct RejectedName {
     reason: LobbyError,
 }
 
-async fn setup(headers: HeaderMap) -> Html<String> {
-    let template = SetupTemplate {
-        name: String::new(),
-        notice: None,
-    };
-    render_response(headers, template.render().unwrap(), None)
+async fn setup() -> Response {
+    setup_page(String::new(), None)
+}
+
+fn setup_page(name: String, notice: Option<String>) -> Response {
+    page(SetupTemplate { tab: "traitor", seed: random_seed(), name, notice })
 }
 
 async fn create(
     State(state): State<AppState>,
-    headers: HeaderMap,
     Form(form): Form<NameForm>,
 ) -> Response {
     match state.lobbies.create(&form.name) {
         Ok((code, id)) => enter_lobby(&code, &id),
-        Err(error) => {
-            let template = SetupTemplate {
-                name: form.name,
-                notice: Some(error.to_string()),
-            };
-            render_response(headers, template.render().unwrap(), None).into_response()
-        }
+        Err(error) => setup_page(form.name, Some(error.to_string())),
     }
 }
 
@@ -231,30 +223,34 @@ async fn live(
         let code = code.clone();
         async move {
             let view = connection.next().await?;
-            let event = Event::default()
-                .event("lobby")
-                .data(render_live(code, query.joined, view));
+            let event = match render_live(code, query.joined, view) {
+                Some(html) => Event::default().event("lobby").data(html),
+                // Browsers drop events without data.
+                None => Event::default().event("reload").data("now"),
+            };
             Some((Ok::<_, Infallible>(event), connection))
         }
     });
-    Sse::new(events)
-        .keep_alive(KeepAlive::default())
-        .into_response()
+    let sse = Sse::new(events).keep_alive(KeepAlive::default());
+    // Tells nginx to pass each change on at once.
+    ([("x-accel-buffering", "no")], sse).into_response()
 }
 
-fn render_live(code: String, page_joined: bool, view: LobbyView) -> String {
+/// The live part of the page, or `None` when the page around it is out of date.
+fn render_live(code: String, page_joined: bool, view: LobbyView) -> Option<String> {
     match view {
-        LobbyView::Gathering(lobby) if lobby.your_name.is_some() == page_joined => LiveTemplate {
-            code,
-            has_joined: page_joined,
-            is_owner: lobby.you_are_owner,
-            players: lobby.players,
-            players_needed: lobby.players_needed,
+        LobbyView::Gathering(lobby) if lobby.your_name.is_some() == page_joined => {
+            let template = LiveTemplate {
+                code,
+                has_joined: page_joined,
+                is_owner: lobby.you_are_owner,
+                players: lobby.players,
+                players_needed: lobby.players_needed,
+            };
+            Some(template.render().unwrap())
         }
-        .render(),
-        _ => ReloadTemplate { code }.render(),
+        _ => None,
     }
-    .unwrap()
 }
 
 /// The right page for this person at this moment: lobby, role or closed.
@@ -268,21 +264,21 @@ fn render_lobby(
         Ok(view) => view,
         Err(error) => return error.into_response(),
     };
-    let content = match view {
-        LobbyView::Gathering(lobby) => gathering_template(code, lobby, rejected).render(),
+    match view {
+        LobbyView::Gathering(lobby) => page(gathering_template(code, lobby, rejected)),
         LobbyView::Playing {
             name,
             is_traitor,
             seed,
-        } => RoleTemplate {
+        } => page(RoleTemplate {
+            tab: "traitor",
             is_traitor,
             player_name: name,
-            mission: traitor_mission(state, &seed),
-        }
-        .render(),
-        LobbyView::AlreadyStarted => ClosedTemplate.render(),
-    };
-    render_response(headers, content.unwrap(), None).into_response()
+            missions: traitor_missions(state, &seed),
+            seed,
+        }),
+        LobbyView::AlreadyStarted => page(ClosedTemplate { tab: "traitor", seed: random_seed() }),
+    }
 }
 
 fn gathering_template(
@@ -300,6 +296,8 @@ fn gathering_template(
         }
     };
     LobbyTemplate {
+        tab: "traitor",
+        seed: random_seed(),
         code,
         name,
         notice,
@@ -323,12 +321,11 @@ fn name_rejected(
     render_lobby(state, code, headers, rejected)
 }
 
-fn traitor_mission(state: &AppState, seed: &str) -> Mission {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    std::hash::Hash::hash(seed, &mut hasher);
-    let mut rng = StdRng::seed_from_u64(std::hash::Hasher::finish(&hasher));
+fn traitor_missions(state: &AppState, seed: &str) -> Vec<Card> {
     // Traitor Mode borrows the co-op missions for now.
-    state.missions.coop_granprix.choose(&mut rng).unwrap().clone()
+    let mut mission = view::draw_coop(seed, &state.missions);
+    let single = mission.nested.take().map(|single| *single);
+    std::iter::once(mission).chain(single).collect()
 }
 
 fn to_lobby(code: &str) -> Redirect {
@@ -442,13 +439,13 @@ mod tests {
         let mut traitors = 0;
         for browser in [&mut ann, &mut bob, &mut cat] {
             let page = browser.page("GET", &lobby, "").await;
-            assert!(page.body.contains("Your Role"));
-            traitors += page.body.matches("TRAITOR").count();
+            assert!(page.body.contains(r#"id="role""#));
+            traitors += page.body.matches("<strong>Traitor</strong>").count();
         }
         assert_eq!(traitors, 1);
         let late = dan.page("GET", &lobby, "").await;
         assert!(late.body.contains("already started"));
-        assert!(!late.body.contains("Your Role"));
+        assert!(!late.body.contains(r#"id="role""#));
     }
 
     #[tokio::test]
@@ -497,6 +494,20 @@ mod tests {
         assert!(!event.contains("<img"));
     }
 
+    #[tokio::test]
+    async fn an_outdated_page_is_told_to_reload() {
+        let app = app();
+        let mut ann = Browser::new(&app);
+        let lobby = ann.create("name=Ann").await;
+        let response = ann.send("GET", &format!("{lobby}/live?joined=false"), "").await;
+        let chunk = futures::StreamExt::next(&mut response.into_body().into_data_stream())
+            .await
+            .unwrap()
+            .unwrap();
+        // Browsers ignore an event whose data is empty.
+        assert_eq!(chunk, "event: reload\ndata: now\n\n");
+    }
+
     #[test]
     fn live_updates_reload_a_page_drawn_for_someone_else() {
         let gathering = LobbyView::Gathering(Gathering {
@@ -506,9 +517,8 @@ mod tests {
             players: vec![],
             players_needed: 3,
         });
-        let reload = r#"hx-trigger="load""#;
-        assert!(!render_live("ABCD".into(), false, gathering.clone()).contains(reload));
-        assert!(render_live("ABCD".into(), true, gathering).contains(reload));
-        assert!(render_live("ABCD".into(), false, LobbyView::AlreadyStarted).contains(reload));
+        assert!(render_live("ABCD".into(), false, gathering.clone()).is_some());
+        assert!(render_live("ABCD".into(), true, gathering).is_none());
+        assert!(render_live("ABCD".into(), false, LobbyView::AlreadyStarted).is_none());
     }
 }
