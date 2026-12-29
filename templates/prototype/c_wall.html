@@ -97,7 +97,7 @@ label{display:block;padding:0 var(--g) 12px;font-weight:700}input{display:block;
       if (n++ > 11) { clearInterval(hop); hits.forEach(h => h.classList.add('on')); return show(); }
       hits.forEach(() => all[Math.floor(Math.random() * all.length)].classList.add('flash'));
     }, 65);
-  } else show();
+  } else document.fonts.ready.then(show);
   const again = document.getElementById('again');
   if (again) again.onclick = () => {
     sessionStorage.setItem('proto-draw', '1');
