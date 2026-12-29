@@ -7,7 +7,7 @@
   <div class="shown-role"><p>{{ player_name }}, you’re</p><strong>{% if is_traitor %}Traitor{% else %}Innocent{% endif %}</strong><p>{% if is_traitor %}Sabotage the mission. Don’t get caught.{% else %}Complete the mission. Find the traitor.{% endif %}</p></div>
 </section>
 <h2>The mission</h2>
-<div class="wall">{% call missions_ui::wall(missions, seed) %}</div>
+<div class="wall">{% call missions_ui::wall(missions) %}</div>
 {% endblock %}
 
 {% block action %}<button class="action" id="reveal" type="button">Hold to see your role</button>{% endblock %}

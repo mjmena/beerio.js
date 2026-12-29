@@ -104,12 +104,11 @@ h2 { font: 700 15px/1.2 var(--text); padding: 18px var(--gutter) 4px; max-width:
 .mission.flash .name { background: var(--ink); color: #fff; }
 
 .body ul { padding-left: 1.1em; font-size: 16px; display: grid; gap: 4px; }
-.more, .roll { all: unset; justify-self: start; cursor: pointer; padding: 4px 0; font-weight: 700; font-size: 16px; text-decoration: underline; text-underline-offset: 3px; }
-.more:focus-visible, .roll:focus-visible { outline: 3px solid currentColor; }
+.more { all: unset; justify-self: start; cursor: pointer; padding: 4px 0; font-weight: 700; font-size: 16px; text-decoration: underline; text-underline-offset: 3px; }
+.more:focus-visible { outline: 3px solid currentColor; }
 .mission:not(.folded) .more { display: none; }
 .mission.folded .body ul { display: none; }
 
-.item { width: 130px; height: 130px; object-fit: contain; }
 .number { font: 900 60px/1 var(--display); }
 .kit { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; text-align: center; max-width: 520px; }
 /* Always on white: the artwork is see-through where it should be white */
@@ -124,6 +123,10 @@ h2 { font: 700 15px/1.2 var(--text); padding: 18px var(--gutter) 4px; max-width:
 .checklist [aria-pressed=true] img { opacity: .3; }
 .checklist [aria-pressed=true]::after { content: "✓"; position: absolute; inset: 0; display: grid; place-items: center; font: 700 30px/1 var(--text); }
 .count { font-weight: 700; }
+.kit .item { grid-column: span 2; }
+.kit .item img { height: 96px; }
+.kit .item figcaption { font-size: 17px; }
+.kit .item figcaption::first-letter { text-transform: uppercase; }
 .kit figcaption { font-size: 13px; line-height: 1.15; font-weight: 700; }
 
 /* app.js adds this when the drawn missions would not all fit on screen */
@@ -132,9 +135,9 @@ h2 { font: 700 15px/1.2 var(--text); padding: 18px var(--gutter) 4px; max-width:
 .tight .mission.open .body { font-size: 17px; line-height: 1.28; gap: 6px; padding-top: 6px; }
 .tight .body ul { font-size: 15px; gap: 2px; }
 .tight h2 { padding: 8px var(--gutter) 2px; }
-.tight .item { width: 84px; height: 84px; }
 .tight .number { font-size: 44px; }
 .tight .kit img { height: 44px; }
+.tight .kit .item img { height: 60px; }
 .tight .checklist { grid-template-columns: repeat(7, 1fr); }
 .tight .checklist button { padding: 2px; }
 .tight .checklist img { height: 40px; }

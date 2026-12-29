@@ -18,7 +18,7 @@ pub struct Card {
     /// Escaped HTML, safe to render as is. `*word*` in missions.json becomes `<em>`.
     pub description: String,
     pub details: Vec<String>,
-    pub item_img: Option<String>,
+    pub item: Option<Part>,
     pub loadout: Vec<Part>,
     pub number: Option<u32>,
     /// Items to tick off as they are used or found.
@@ -27,8 +27,6 @@ pub struct Card {
     pub nested: Option<Box<Card>>,
     /// Drawn for this seed: shown open and in colour.
     pub lit: bool,
-    /// Has random extras that are only filled in once it is drawn.
-    pub needs_roll: bool,
 }
 
 pub struct Thumb {
@@ -62,12 +60,12 @@ fn image(kind: &str, name: &str) -> String {
     format!("/assets/{}/{}.webp", kind, name.to_lowercase().replace(' ', "_"))
 }
 
-fn item_image(name: &str) -> String {
-    format!("/assets/items/{name}.png")
+fn item_part(item: &str) -> Part {
+    Part { name: item.replace('_', " "), img: format!("/assets/items/{item}.png") }
 }
 
 fn checklist(items: &[&str]) -> Vec<Part> {
-    items.iter().map(|i| Part { name: i.replace('_', " "), img: item_image(i) }).collect()
+    items.iter().map(|item| item_part(item)).collect()
 }
 
 const PARTS: [(&str, &[&str]); 4] = [
@@ -88,13 +86,13 @@ fn roll_loadout(rng: &mut StdRng) -> Vec<Part> {
 }
 
 impl Card {
-    /// A mission that was not drawn.
-    fn unlit(mission: &Mission) -> Self {
+    /// A mission without its random extras.
+    fn plain(mission: &Mission) -> Self {
         Card {
             name: mission.name.clone(),
             description: emphasize(&mission.description),
             details: mission.details.iter().map(|d| emphasize(d)).collect(),
-            item_img: None,
+            item: None,
             loadout: vec![],
             number: None,
             checklist: if mission.all_items {
@@ -106,18 +104,14 @@ impl Card {
             },
             nested: None,
             lit: false,
-            needs_roll: mission.needs_random_item
-                || mission.needs_random_loadout
-                || mission.needs_random_number.is_some()
-                || mission.needs_coop_singles,
         }
     }
 
     /// A drawn mission. The order of the rolls is part of what a seed means: don't reorder.
     pub fn drawn(mission: &Mission, rng: &mut StdRng, missions: &MissionsData) -> Self {
-        let mut card = Card { lit: true, needs_roll: false, ..Card::unlit(mission) };
+        let mut card = Card { lit: true, ..Card::plain(mission) };
         if mission.needs_random_item {
-            card.item_img = Some(item_image(model::ITEMS.choose(rng).unwrap()));
+            card.item = Some(item_part(model::ITEMS.choose(rng).unwrap()));
         }
         if mission.needs_random_loadout {
             card.loadout = roll_loadout(rng);
@@ -127,7 +121,7 @@ impl Card {
             card.nested = missions
                 .coop_single
                 .choose(rng)
-                .map(|m| Box::new(Card { lit: true, ..Card::unlit(m) }));
+                .map(|m| Box::new(Card { lit: true, ..Card::plain(m) }));
         }
         card
     }
@@ -145,12 +139,13 @@ pub fn draw_coop(seed: &str, missions: &MissionsData) -> Card {
     Card::drawn(mission, &mut rng, missions)
 }
 
-/// Every mission in the list, with the drawn ones in their usual place.
-pub fn wall(list: &[Mission], mut drawn: Vec<Card>) -> Vec<Card> {
+/// Every mission in the list, with the drawn ones in their usual place. The others get their
+/// random extras from the same seed, so they are ready to play when someone opens one.
+pub fn wall(list: &[Mission], mut drawn: Vec<Card>, seed: &str, missions: &MissionsData) -> Vec<Card> {
     list.iter()
         .map(|m| match drawn.iter().position(|d| d.name == m.name) {
             Some(i) => drawn.swap_remove(i),
-            None => Card::unlit(m),
+            None => Card { lit: false, ..Card::drawn(m, &mut seeded_rng(seed), missions) },
         })
         .collect()
 }
@@ -188,7 +183,8 @@ mod tests {
     fn walls_keep_every_mission_and_light_only_the_draw() {
         let data = missions();
         for seed in 0..200 {
-            let wall = wall(&data.missions, draw_solo(&seed.to_string(), &data));
+            let seed = seed.to_string();
+            let wall = wall(&data.missions, draw_solo(&seed, &data), &seed, &data);
             assert_eq!(wall.len(), data.missions.len());
             assert_eq!(wall.iter().filter(|c| c.lit).count(), 2);
         }
@@ -198,7 +194,20 @@ mod tests {
     fn jack_of_all_trades_lists_every_item() {
         let data = missions();
         let jack = data.coop_granprix.iter().find(|m| m.name == "Jack of All Trades").unwrap();
-        assert_eq!(Card::unlit(jack).checklist.len(), model::ITEMS.len());
+        assert_eq!(Card::plain(jack).checklist.len(), model::ITEMS.len());
+    }
+
+    #[test]
+    fn missions_that_were_not_drawn_still_pick_their_extras() {
+        let data = missions();
+        let solo = wall(&data.missions, vec![], "12", &data);
+        let find = |name: &str| solo.iter().find(|c| c.name == name).unwrap();
+        assert!(find("Picky Drinker").item.is_some());
+        assert!(find("Tavern Brawler").number.is_some());
+        assert_eq!(find("Randomizer").loadout.len(), 4);
+        let coop = wall(&data.coop_granprix, vec![], "12", &data);
+        assert!(coop.iter().any(|c| c.name == "Mission Marathon" && c.nested.is_some()));
+        assert!(solo.iter().chain(&coop).all(|c| !c.lit));
     }
 
     #[test]

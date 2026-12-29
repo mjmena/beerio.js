@@ -103,7 +103,12 @@ struct SoloTemplate {
 }
 
 async fn solo(State(state): State<AppState>, Path(seed): Path<String>) -> Response {
-    let missions = view::wall(&state.missions.missions, view::draw_solo(&seed, &state.missions));
+    let missions = view::wall(
+        &state.missions.missions,
+        view::draw_solo(&seed, &state.missions),
+        &seed,
+        &state.missions,
+    );
     page(SoloTemplate { tab: "solo", seed, missions })
 }
 
@@ -120,10 +125,10 @@ struct CoopTemplate {
 async fn coop(State(state): State<AppState>, Path(seed): Path<String>) -> Response {
     let mut drawn = view::draw_coop(&seed, &state.missions);
     let singles = match drawn.nested.take() {
-        Some(single) => view::wall(&state.missions.coop_single, vec![*single]),
+        Some(single) => view::wall(&state.missions.coop_single, vec![*single], &seed, &state.missions),
         None => vec![],
     };
-    let missions = view::wall(&state.missions.coop_granprix, vec![drawn]);
+    let missions = view::wall(&state.missions.coop_granprix, vec![drawn], &seed, &state.missions);
     page(CoopTemplate { tab: "coop", seed, missions, singles })
 }
 
@@ -152,7 +157,7 @@ struct AllMissionsTemplate {
 fn everything(seed: String, missions: &MissionsData, open: Option<&Mission>) -> Response {
     let wall = |list: &[Mission]| {
         let drawn = open.map(|m| Card::drawn(m, &mut view::seeded_rng(&seed), missions));
-        view::wall(list, drawn.into_iter().collect())
+        view::wall(list, drawn.into_iter().collect(), &seed, missions)
     };
     let sections = vec![
         ("Solo", wall(&missions.missions)),

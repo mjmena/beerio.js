@@ -4,6 +4,6 @@
 {% block content %}
 {% for (title, missions) in sections %}
 <h2>{{ title }}</h2>
-<div class="wall">{% call missions_ui::wall(missions, seed) %}</div>
+<div class="wall">{% call missions_ui::wall(missions) %}</div>
 {% endfor %}
 {% endblock %}
