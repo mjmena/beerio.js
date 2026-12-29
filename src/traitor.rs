@@ -18,15 +18,17 @@ use futures::stream;
 use serde::Deserialize;
 use std::convert::Infallible;
 
+use crate::app::{notice, page, random_seed};
 use crate::lobby::{Gathering, LobbyError, LobbyView, PlayerId, PlayerView, LOBBY_LIFETIME};
 use crate::state::AppState;
 use crate::view::{self, Card};
-use crate::{notice, page, random_seed};
 
 const PLAYER_COOKIE: &str = "beerio_player";
 
 pub fn routes() -> Router<AppState> {
     Router::new()
+        // Otherwise the mission routes would take it for a seed.
+        .route("/traitor", get(|| async { Redirect::to("/traitor/create") }))
         .route("/traitor/create", get(setup).post(create))
         .route("/traitor/{code}", get(lobby_page))
         .route("/traitor/{code}/join", get(join_link).post(join))
@@ -356,6 +358,7 @@ fn player_id(headers: &HeaderMap) -> Option<PlayerId> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::tests::app;
     use axum::{
         body::{to_bytes, Body},
         http::{header::LOCATION, Request},
@@ -371,10 +374,6 @@ mod tests {
         status: StatusCode,
         location: Option<String>,
         body: String,
-    }
-
-    fn app() -> Router {
-        routes().with_state(AppState::new().unwrap())
     }
 
     impl Browser {

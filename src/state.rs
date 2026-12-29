@@ -1,7 +1,6 @@
-use std::fs;
-use std::sync::Arc;
 use crate::lobby::Lobbies;
 use crate::model::MissionsData;
+use std::sync::Arc;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -10,12 +9,10 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new() -> Result<Self, Box<dyn std::error::Error>> {
-        let content = fs::read_to_string("missions.json")?;
-        let missions: MissionsData = serde_json::from_str(&content)?;
-        Ok(Self {
+    pub fn new(missions: MissionsData) -> Self {
+        Self {
             missions: Arc::new(missions),
             lobbies: Lobbies::default(),
-        })
+        }
     }
 }
