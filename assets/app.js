@@ -112,40 +112,26 @@ $('#draw')?.addEventListener('click', () => {
 
 // --- Traitor lobby ---
 
-const players = $('#players');
-if (players?.dataset.room) {
-  const { room, me } = players.dataset;
-  const base = `/traitor/${encodeURIComponent(room)}`;
-  const query = `?player=${encodeURIComponent(me)}`;
+const live = $('#live');
+if (live) {
+  const events = new EventSource(live.dataset.src);
+  events.addEventListener('lobby', (e) => { live.innerHTML = e.data; });
+  // The game started, or this player joined or was kicked: a different page applies now.
+  // Not location.reload(), which would send a submitted name again.
+  events.addEventListener('reload', () => {
+    events.close();
+    location.replace($('#copy').dataset.path);
+  });
 
-  let events;
-  const connect = () => {
-    events = new EventSource(`${base}/sse${query}`);
-    events.addEventListener('players', (e) => {
-      players.replaceChildren(...JSON.parse(e.data).map((name) => {
-        const li = document.createElement('li');
-        li.textContent = name;
-        li.classList.toggle('me', name === me);
-        return li;
-      }));
-    });
-    events.addEventListener('game_start', () => {
-      events.close();
-      if (me) location.href = `${base}/role${query}`;
-      else location.reload();
-    });
-  };
-  connect();
-
-  // Browsers keep pages you leave in memory, stream included. That would hold the player in
-  // the lobby and use up the few connections a browser allows per site.
+  // Browsers may keep a page for the back button with its live connection still open.
+  // Close it on the way out, and start afresh on return.
   addEventListener('pagehide', () => events.close());
-  addEventListener('pageshow', (e) => { if (e.persisted) connect(); });
+  addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
 }
 
 const copy = $('#copy');
 if (copy) {
-  const link = location.origin + location.pathname;
+  const link = location.origin + copy.dataset.path;
   copy.textContent = link;
   copy.addEventListener('click', async () => {
     try {

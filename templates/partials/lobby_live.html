@@ -1,0 +1,19 @@
+{# Kicking and starting answer "204 No Content", so the page stays put and the change arrives live. #}
+<ul class="wall players">
+  {% for player in players %}
+  <li{% if player.is_you %} class="me"{% else if player.is_away %} class="away"{% endif %}>{{ player.name }}
+    {% if player.is_owner %}<small>owner</small>{% endif %}
+    {% if player.is_away %}<small>away</small>{% endif %}
+    {% if is_owner && !player.is_you %}<form action="/traitor/{{ code }}/kick/{{ player.seat }}" method="post"><button type="submit" aria-label="Kick {{ player.name }}">Kick</button></form>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% if has_joined %}
+{% if players_needed > 0 %}
+<p class="action note">Waiting for {{ players_needed }} more</p>
+{% else if is_owner %}
+<form action="/traitor/{{ code }}/start" method="post"><button class="action" type="submit">Everyone’s in, start</button></form>
+{% else %}
+<p class="action note">Waiting for the owner to start</p>
+{% endif %}
+{% endif %}

@@ -69,8 +69,12 @@ h2 { font: 700 15px/1.2 var(--text); padding: 18px var(--gutter) 4px; max-width:
   cursor: pointer;
   box-shadow: 0 0 0 5px var(--paper);
   touch-action: manipulation;
+  display: grid;
+  place-items: center;
+  text-decoration: none;
 }
-.action:active { transform: translate(-50%, 2px); }
+.action.note { background: var(--paper); color: var(--ink); border: 3px solid var(--ink); cursor: default; }
+.action:not(.note):active { transform: translate(-50%, 2px); }
 
 /* The wall: every name, with the drawn ones blown up where they stand */
 .wall {
@@ -152,6 +156,11 @@ h2 { font: 700 15px/1.2 var(--text); padding: 18px var(--gutter) 4px; max-width:
 .players { list-style: none; font-size: clamp(46px, 15vw, 80px); line-height: .95; max-width: none; margin: 0; }
 .players li { display: inline-block; max-width: 100%; margin-right: .3em; overflow-wrap: anywhere; }
 .players .me { color: var(--ink); }
+.players .away { opacity: .6; }
+.players small { font: 700 15px/1 var(--text); vertical-align: middle; }
+.players form { display: inline; }
+.players button { font: 700 15px/1 var(--text); vertical-align: middle; min-height: 44px; padding: 0 12px; border: 2px solid currentColor; border-radius: 99px; background: none; color: var(--traitor); cursor: pointer; }
+.problem { grid-column: 1 / -1; font-weight: 700; color: var(--traitor); }
 
 .role { background: var(--ink); color: #fff; margin-top: 6px; padding: 16px var(--gutter) 20px; font-size: 20px; line-height: 1.35; }
 .role strong { display: block; font: 900 clamp(88px, 30vw, 170px)/.85 var(--display); padding-bottom: 10px; }

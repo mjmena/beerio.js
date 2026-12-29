@@ -3,8 +3,11 @@
 {% block content %}
 <h1>One of you is the traitor</h1>
 <p class="lead">Everyone shares a co-op mission. One person is secretly trying to sink it.</p>
+<form class="name-form" id="create" action="/traitor/create" method="post">
+  <label for="name">Your name</label>
+  <input id="name" name="name" value="{{ name }}" maxlength="20" autocomplete="nickname" required>
+  {% if let Some(notice) = notice %}<p class="problem" role="alert">{{ notice }}</p>{% endif %}
+</form>
 {% endblock %}
 
-{% block action %}
-<form action="/traitor/create" method="post"><button class="action" type="submit">Open a lobby</button></form>
-{% endblock %}
+{% block action %}<button class="action" type="submit" form="create">Open a lobby</button>{% endblock %}
