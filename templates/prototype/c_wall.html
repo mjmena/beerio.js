@@ -4,7 +4,7 @@
   {% if let Some(n) = m.number %}<p class="num">Race {{ n }}</p>{% endif %}
   {% if !m.loadout.is_empty() %}<div class="kit">{% for x in m.loadout %}<figure><img src="{{ x.img }}" alt=""><figcaption>{{ x.name }}</figcaption></figure>{% endfor %}</div>{% endif %}
   {% if !m.gacha.is_empty() %}<div class="kit g">{% for g in m.gacha %}<img src="{{ g }}" alt="">{% endfor %}</div>{% endif %}
-  {% if !m.details.is_empty() %}<ul>{% for d in m.details %}<li>{{ d|safe }}</li>{% endfor %}</ul>{% endif %}</div></article> {% endfor %}{% endmacro %}
+  {% if !m.details.is_empty() %}<button class="rules">{{ m.details.len() }} more rule{% if m.details.len() > 1 %}s{% endif %}</button><ul>{% for d in m.details %}<li>{{ d|safe }}</li>{% endfor %}</ul>{% endif %}</div></article> {% endfor %}{% endmacro %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -12,47 +12,69 @@
 <title>Beerio Kart</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Extra+Condensed:wght@600;800;900&family=Sofia+Sans:wght@500;700&display=swap">
 <style>
-:root{--ph:52px;--ink:#1a1030;--quiet:#6f6880;--hit:#ff3d2e;--peek:#ffe14d;--g:16px}
-.coop{--hit:#0a5cff}.randomizer{--hit:#ffc400}.setup,.lobby,.role{--hit:#1a1030}
+:root{--ph:52px;--g:16px;
+  --bg:#fff;--ink:#1a1030;--quiet:#6f6880;--peek:#ffe14d;--peekt:#1a1030;--btn:#1a1030;--btnt:#fff;
+  --s1:#ff3d2e;--s1t:#210300;--s2:#ff3d2e;--s2t:#210300;   /* solo: first and second mission */
+  --c1:#0a5cff;--c1t:#fff;--c2:#0a5cff;--c2t:#fff;         /* co-op: grand prix and this race */
+  --l:#ffc400;--lt:#1a1030}
+[data-color=pairs]{--s2:#ffc400;--s2t:#1a1030;--c2:#12b76a;--c2t:#04210f;--peek:#e9e4f5}
+[data-color=soft]{--ink:#2b2140;--quiet:#746b88;--btn:#2b2140;--s1:#ff9fae;--s1t:#2b2140;--s2:#ffc27d;--s2t:#2b2140;--c1:#94c8ff;--c1t:#2b2140;--c2:#a3e6bd;--c2t:#2b2140;--l:#ffe080;--lt:#2b2140;--peek:#ece6fa}
+[data-color=painted]{--s1:#e5281b;--s1t:#fff;--s2:#1a1030;--s2t:#fff;--c1:#0a4bdb;--c1t:#fff;--c2:#1a1030;--c2t:#fff;--l:#1a1030;--lt:#fff;--peek:#fff}
+[data-color=painted]:has(.solo,.mission,.all){--bg:#ffd02e;--quiet:#735400}
+[data-color=painted]:has(.coop){--bg:#9fd6ff;--quiet:#25567f}
+[data-color=painted]:has(.randomizer){--bg:#a8ebc4;--quiet:#1d6040}
+[data-color=painted]:has(.setup,.lobby,.role){--bg:#ffb3a6;--quiet:#8a3427}
+[data-color=night]{--bg:#16111f;--ink:#fff;--quiet:#9d93b3;--btn:#fff;--btnt:#16111f;--s1:#ff5140;--s1t:#210300;--s2:#ffc933;--s2t:#1a1030;--c1:#3d86ff;--c1t:#000b24;--c2:#2fd487;--c2t:#04210f;--l:#ffc933;--lt:#1a1030;--peek:#372c4d;--peekt:#fff}
 *{box-sizing:border-box;min-width:0;margin:0}
-body{background:#fff;color:var(--ink);font:500 17px/1.4 "Sofia Sans",system-ui,sans-serif;padding-bottom:calc(var(--ph) + 84px);overflow-x:clip}
+body{background:var(--bg);color:var(--ink);font:500 17px/1.4 "Sofia Sans",system-ui,sans-serif;padding-bottom:calc(var(--ph) + 84px);overflow-x:clip}
 a{color:inherit;text-decoration:none}
 em{font-style:normal;font-weight:700;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px}
-.tabs{position:sticky;top:0;z-index:4;background:#fff;display:flex;justify-content:space-between;padding:4px var(--g)}
+.tabs{position:sticky;top:0;z-index:4;background:var(--bg);display:flex;justify-content:space-between;padding:4px var(--g)}
 .tabs a{font:800 23px/1 "Sofia Sans Extra Condensed",sans-serif;padding:12px 2px;color:var(--quiet)}
 .tabs a[aria-current]{color:var(--ink);box-shadow:inset 0 -4px var(--ink)}
 h2{font:700 15px/1.2 "Sofia Sans",sans-serif;padding:18px var(--g) 4px}
 .wall{padding:4px var(--g) 12px;font:800 27px/1.22 "Sofia Sans Extra Condensed",sans-serif;color:var(--quiet);max-width:900px;margin:auto}
-.m{display:inline}.m>button{all:unset;cursor:pointer;margin-right:.42em}
+.m{display:inline-block;max-width:100%}.m>button{all:unset;cursor:pointer;margin-right:.6em}
 .m>button:focus-visible{outline:3px solid #0a5cff}
 .body{display:none}
-.m.on{display:block;margin:8px calc(-1*var(--g));padding:14px var(--g) 18px;background:var(--peek);color:var(--ink)}
+.m.on{display:block;max-width:none;margin:8px calc(-1*var(--g));padding:14px var(--g) 18px;background:var(--peek);color:var(--peekt)}
 .m.on>button{font-size:clamp(50px,16.5vw,84px);font-weight:900;line-height:.86;margin:0;display:block;text-wrap:balance}
 .m.on .body{display:grid;gap:10px;font:500 19px/1.35 "Sofia Sans",sans-serif;padding-top:10px}
-.m.hit.on{background:var(--hit);color:#fff}
-.solo .m.hit.on,.mission .m.hit.on{color:#210300}
-.m.flash>button{background:var(--ink);color:#fff}
+.m.hit.on{background:var(--s1);color:var(--s1t)}
+.solo .m.hit.on~.m.hit.on{background:var(--s2);color:var(--s2t)}
+.coop .m.hit.on{background:var(--c1);color:var(--c1t)}.coop .race .m.hit.on{background:var(--c2);color:var(--c2t)}
+/* fit() steps these up until every pick is above the button */
+.fit1 .m.on>button{font-size:clamp(38px,12vw,60px)}.fit1 .m.on{padding:10px var(--g) 12px;margin-block:4px}.fit1 .m.on .body{font-size:17px;line-height:1.28;gap:6px;padding-top:6px}.fit1 .body ul{font-size:15px;gap:2px}.fit1 h2{padding:8px var(--g) 2px}.fit1 .item{width:84px;height:84px}.fit1 .num{font-size:44px}.fit1 .kit img{height:44px}.fit1 .kit.g{grid-template-columns:repeat(7,1fr)}.fit1 .kit.g img{padding:4px 2px}
+.rules{all:unset;cursor:pointer;font-weight:700;font-size:16px;text-decoration:underline;text-underline-offset:3px;padding:4px 0}
+.m:not(.shut) .rules{display:none}.m.shut .body ul{display:none}
+.wait main{visibility:hidden}
+.m.flash>button{background:var(--ink);color:var(--bg)}
 .body ul{padding-left:1.1em;font-size:16px;display:grid;gap:4px}
 .item{width:130px;height:130px;object-fit:contain}
 .num{font:900 60px/1 "Sofia Sans Extra Condensed",sans-serif}
-.kit{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;text-align:center}.kit figure,.kit.g img{background:#fff;color:var(--ink);padding:6px 4px;border-radius:6px}
+.kit{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;text-align:center}.kit figure,.kit.g img{background:#fff;color:#1a1030;padding:6px 4px;border-radius:6px}
 .kit img{width:100%;height:58px;object-fit:contain}.kit figcaption{font-size:13px;line-height:1.15;font-weight:700}
 /* loadout: every part in the game, yours four times the size */
 .parts{display:grid;grid-template-columns:repeat(14,1fr);grid-auto-rows:min(34px,(100dvh - 236px)/23);grid-auto-flow:dense;padding:3px 12px;max-width:560px;margin:auto}
 .parts img{width:100%;height:100%;object-fit:contain;padding:1px;opacity:.55}
-.parts figure{grid-column:span 6;grid-row:span 4;background:var(--hit);display:flex;flex-direction:column;padding:4px 6px 6px;text-align:center}
+.parts figure{grid-column:span 6;grid-row:span 4;background:var(--l);color:var(--lt);display:flex;flex-direction:column;padding:4px 6px 6px;text-align:center}
 .parts figure img{flex:1;min-height:0;opacity:1;background:#fff;padding:3px;margin-bottom:5px}
 .parts figcaption{font:900 23px/.95 "Sofia Sans Extra Condensed",sans-serif}
-.go{position:fixed;z-index:5;left:50%;transform:translateX(-50%);bottom:calc(var(--ph) + 8px);width:min(calc(100% - 32px),460px);min-height:60px;border:0;border-radius:99px;background:var(--ink);color:#fff;font:900 30px/1 "Sofia Sans Extra Condensed",sans-serif;display:grid;place-items:center;cursor:pointer;box-shadow:0 0 0 5px #fff;touch-action:manipulation}
-.setup .go,.lobby .go{background:var(--hit)}
+.go{position:fixed;z-index:5;left:50%;transform:translateX(-50%);bottom:calc(var(--ph) + 8px);width:min(calc(100% - 32px),460px);min-height:60px;border:0;border-radius:99px;background:var(--btn);color:var(--btnt);font:900 30px/1 "Sofia Sans Extra Condensed",sans-serif;display:grid;place-items:center;cursor:pointer;box-shadow:0 0 0 5px var(--bg);touch-action:manipulation}
 .go:active{transform:translate(-50%,2px)}
 .shout{font:900 clamp(84px,29vw,150px)/.9 "Sofia Sans Extra Condensed",sans-serif;padding:22px var(--g) 14px}
 .lead{padding:0 var(--g) 16px;font-size:20px;max-width:34em}
 .names{font-size:clamp(46px,15vw,80px);line-height:.95}.names span{margin-right:.3em}.names .me{color:var(--ink)}
-label{display:block;padding:0 var(--g) 12px;font-weight:700}input{display:block;width:100%;margin-top:6px;font:700 19px "Sofia Sans",sans-serif;padding:12px;border:3px solid var(--ink);border-radius:8px;color:var(--ink)}
+label{display:block;padding:0 var(--g) 12px;font-weight:700}input{display:block;width:100%;margin-top:6px;font:700 19px "Sofia Sans",sans-serif;padding:12px;border:3px solid var(--ink);border-radius:8px;color:var(--ink);background:var(--bg)}
 .you{background:#0a8f4a;color:#fff;margin:6px calc(-1*var(--g));padding:16px var(--g) 20px;display:block}.you.bad{background:#e0201b}
 .you b{display:block;font-size:clamp(88px,30vw,170px);line-height:.8;font-weight:900}.you p{font:500 20px/1.35 "Sofia Sans",sans-serif;padding-top:14px}
+[data-color=night] .parts>img{opacity:.75}
 </style>
+<script>{
+  const c = new URLSearchParams(location.search).get('color') ?? localStorage.getItem('proto-color') ?? '';
+  localStorage.setItem('proto-color', c);
+  document.documentElement.dataset.color = c;
+}</script>
 </head>
 <body class="{{ p.view }}">
 <nav class="tabs">
@@ -65,7 +87,8 @@ label{display:block;padding:0 var(--g) 12px;font-weight:700}input{display:block;
 <main>
 {% if p.view == "solo" %}{% for s in p.all %}{% if s.id == "solo" %}<div class="wall">{% call names(s.rows) %}</div>{% endif %}{% endfor %}
 {% else if p.view == "coop" %}{% for s in p.all %}{% if s.id == "coop" %}<div class="wall">{% call names(s.rows) %}</div>{% endif %}{% endfor %}
-  {% for m in p.coop %}{% if m.nested.is_some() %}{% for s in p.all %}{% if s.id == "single" %}<h2>And for this race</h2><div class="wall">{% call names(s.rows) %}</div>{% endif %}{% endfor %}{% endif %}{% endfor %}
+  {% for m in p.coop %}{% if m.nested.is_some() %}{% for s in p.all %}{% if s.id == "single" %}<h2>And for this race</h2><div class="wall race">{% call names(s.rows) %}</div>{% endif %}{% endfor %}{% endif %}{% endfor %}
+  <div id="rest" hidden><h2>More Grand Prix missions</h2><div class="wall"></div></div>
 {% else if p.view == "all" || p.view == "mission" %}{% for s in p.all %}<h2>{{ s.title }}</h2><div class="wall">{% call names(s.rows) %}</div>{% endfor %}
 {% else if p.view == "randomizer" %}{% for w in p.walls %}<div class="parts">{% for t in w %}{% if t.on %}<figure><img src="{{ t.img }}" alt=""><figcaption>{{ t.name }}</figcaption></figure>{% else %}<img src="{{ t.img }}" alt="{{ t.name }}">{% endif %}{% endfor %}</div>{% endfor %}
 {% else if p.view == "setup" %}<h1 class="shout">One of you is the traitor</h1><p class="lead">Everyone shares a co-op mission. One person is secretly trying to sink it.</p><a class="go" href="/traitor/{{ p.room }}?variant=C">Open a lobby</a>
@@ -77,32 +100,83 @@ label{display:block;padding:0 var(--g) 12px;font-weight:700}input{display:block;
 </main>
 {% if p.view == "solo" || p.view == "coop" || p.view == "randomizer" %}<button class="go" id="again">Draw again</button>{% endif %}
 <script>{
-  const hits = [...document.querySelectorAll('.m.hit')];
-  const all = [...document.querySelectorAll('.m')];
-  all.forEach(m => m.firstElementChild.onclick = () => m.classList.toggle('on'));
-  const show = () => {
-    const h = document.querySelector('.m.hit');
-    if (!h) return;
-    const r = h.getBoundingClientRect();
-    if (r.bottom > innerHeight - 140) scrollBy({top: r.top - 90, behavior: 'smooth'});
+  const $$ = q => [...document.querySelectorAll(q)];
+  // Keep every pick above the button. Name order means nothing to players, so only as many
+  // names as there is room for go above/between the picks; the rest follow the last one.
+  const fit = () => {
+    const hits = $$('.m.hit'), go = document.querySelector('.go');
+    if (!hits.length || !go) return;
+    const last = hits.at(-1), rest = document.getElementById('rest');
+    const limit = () => last.getBoundingClientRect().bottom + scrollY <= go.getBoundingClientRect().top - 8;
+    const groups = [];
+    $$('.wall').forEach(w => [...w.childNodes].forEach(n => n.nodeType === 3 && n.remove()));
+    const doc = $$('.m'), end = doc.indexOf(last);
+    const lastWall = last.parentElement;
+    doc.slice(0, end).filter(m => !m.classList.contains('hit')).forEach(m => {
+      const wall = m.parentElement;
+      const before = hits.find(h => h.parentElement === wall && doc.indexOf(h) > doc.indexOf(m)) || null;
+      let g = groups.find(g => g.wall === wall && g.before === before);
+      if (!g) groups.push(g = {wall, before, names: []});
+      g.names.push(m);
+    });
+    const spill = groups.map(g => {
+      const home = g.wall === lastWall ? lastWall : rest.querySelector('.wall');
+      g.names.forEach(m => home.append(m));
+      return home;
+    });
+    if (rest) rest.hidden = false;
+    // Too tall even without names? Tighten, then fold rule lists, longest first.
+    if (!limit()) document.body.classList.add('fit1');
+    for (const h of hits.filter(h => h.querySelector('ul')).sort((a, b) => b.querySelector('ul').offsetHeight - a.querySelector('ul').offsetHeight)) {
+      if (limit()) break;
+      h.classList.add('shut');
+    }
+    // Hand names back in turn while there is still room.
+    let live = groups.map((g, i) => ({...g, home: spill[i]}));
+    while (live.length) live = live.filter(g => {
+      const m = g.names.shift();
+      if (!m) return false;
+      const after = m.nextSibling;
+      g.wall.insertBefore(m, g.before);
+      if (limit()) return true;
+      g.home.insertBefore(m, after);
+      return false;
+    });
+    if (rest) rest.hidden = !rest.querySelector('.m');
+    return limit();
   };
+  window.protoFit = fit; // for the fit check
+  document.addEventListener('click', e => {
+    const m = e.target.closest('.m');
+    if (e.target.matches('.rules')) m.classList.remove('shut');
+    else if (m && e.target === m.firstElementChild) m.classList.toggle('on');
+  });
   const drawn = sessionStorage.getItem('proto-draw');
   sessionStorage.removeItem('proto-draw');
-  if (drawn && hits.length && !matchMedia('(prefers-reduced-motion:reduce)').matches) {
+  const start = () => {
+    if (!document.body.classList.contains('wait')) return;
+    fit();
+    document.body.classList.remove('wait');
+    const all = $$('.m'), hits = $$('.m.hit');
+    if (!document.querySelector('.go')) hits[0]?.scrollIntoView({block: 'center'});
+    if (!drawn || !hits.length || matchMedia('(prefers-reduced-motion:reduce)').matches) return;
     // Run a highlight over the names, then land on the real picks.
     hits.forEach(h => h.classList.remove('on'));
     let n = 0;
     const hop = setInterval(() => {
       all.forEach(m => m.classList.remove('flash'));
-      if (n++ > 11) { clearInterval(hop); hits.forEach(h => h.classList.add('on')); return show(); }
+      if (n++ > 11) { clearInterval(hop); hits.forEach(h => h.classList.add('on')); return; }
       hits.forEach(() => all[Math.floor(Math.random() * all.length)].classList.add('flash'));
     }, 65);
-  } else document.fonts.ready.then(show);
+  };
+  document.body.classList.add('wait');
+  document.fonts.ready.then(start);
+  setTimeout(start, 1200); // slow font network: show it anyway
   const again = document.getElementById('again');
   if (again) again.onclick = () => {
     sessionStorage.setItem('proto-draw', '1');
     location.href = `/${Math.floor(Math.random() * 1e6)}/${location.pathname.split('/')[2]}?variant=C`;
   };
 }</script>
-{% include "prototype/switcher.html" %}
+{% include "prototype/colors.html" %}
 </body></html>

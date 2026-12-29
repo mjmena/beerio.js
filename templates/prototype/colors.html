@@ -1,0 +1,33 @@
+<!-- PROTOTYPE colour switcher for the chosen design (C). ?color=... ; not part of the design. -->
+<style>
+  #proto{position:fixed;z-index:999;bottom:6px;left:50%;transform:translateX(-50%);display:flex;align-items:center;background:#000;color:#fff;border:2px solid #fff;border-radius:99px;font:600 13px/1 system-ui,sans-serif;box-shadow:0 2px 10px #0006}
+  #proto button{all:unset;cursor:pointer;width:44px;height:36px;text-align:center;font-size:18px}
+  #proto button:focus-visible{outline:2px solid #6cf;border-radius:99px}
+  #proto span{width:136px;text-align:center;white-space:nowrap}
+</style>
+<div id="proto"><button aria-label="Previous colours">←</button><span></span><button aria-label="Next colours">→</button></div>
+<script>{
+  const keys = ['', 'pairs', 'soft', 'painted', 'night'];
+  const names = ['1: Original', '2: Pairs', '3: Soft', '4: Painted wall', '5: Night'];
+  const root = document.documentElement, box = document.getElementById('proto');
+  const at = () => Math.max(0, keys.indexOf(root.dataset.color));
+  const label = () => box.querySelector('span').textContent = names[at()];
+  const go = d => {
+    const k = keys[(at() + d + keys.length) % keys.length];
+    root.dataset.color = k;
+    localStorage.setItem('proto-color', k);
+    const u = new URL(location.href);
+    u.searchParams.set('color', k);
+    history.replaceState(null, '', u);
+    label();
+  };
+  const [prev, next] = box.querySelectorAll('button');
+  prev.onclick = () => go(-1);
+  next.onclick = () => go(1);
+  addEventListener('keydown', e => {
+    if (e.target.closest?.('input,textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'ArrowLeft') go(-1);
+    if (e.key === 'ArrowRight') go(1);
+  });
+  label();
+}</script>
