@@ -1,0 +1,33 @@
+<div class="bg-white rounded-lg shadow p-4 mb-4">
+  <h2 class="text-lg font-semibold mb-4 border-b pb-2">Players Joined</h2>
+  <ul id="player-list" class="space-y-2">
+    {% for player in players %}
+    <li class="bg-gray-50 p-3 rounded shadow-sm border flex items-center gap-2">
+      <span class="font-medium flex-grow break-words min-w-0">{{ player.name }}</span>
+      {% if player.is_you %}
+      <span class="text-xs bg-green-100 text-green-800 px-2 py-0.5 rounded-full">You</span>
+      {% else if player.is_away %}
+      <span class="text-xs bg-gray-200 text-gray-600 px-2 py-0.5 rounded-full">Away</span>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+
+<div class="sticky bottom-0 pb-4">
+  {% if !has_joined %}
+  <div class="text-center text-gray-500 italic p-4 bg-gray-100 rounded">
+    Join to participate!
+  </div>
+  {% else if players_needed > 0 %}
+  <div class="text-center text-gray-500 italic p-4 bg-gray-100 rounded">
+    Waiting for {{ players_needed }} more player{% if players_needed > 1 %}s{% endif %}
+  </div>
+  {% else %}
+  <button hx-post="/traitor/{{ code }}/start" hx-swap="none"
+    class="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-4 rounded-xl shadow-lg text-xl transform transition hover:scale-105 active:scale-95">
+    START GAME
+  </button>
+  <p class="text-center text-xs text-gray-400 mt-2">Anyone can press start when everyone is ready.</p>
+  {% endif %}
+</div>

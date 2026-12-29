@@ -209,6 +209,15 @@
       }
     }, { passive: false });
 
+    // Browsers may freeze a page for the back button with its live connection
+    // still open. Close it on the way out, and start afresh on return.
+    window.addEventListener('pagehide', () => {
+      document.querySelectorAll('[sse-connect]').forEach(el => htmx.trigger(el, 'htmx:beforeCleanupElement'));
+    });
+    window.addEventListener('pageshow', e => {
+      if (e.persisted && document.querySelector('[sse-connect]')) window.location.reload();
+    });
+
     document.addEventListener('DOMContentLoaded', updatePillsFromUrl);
     document.body.addEventListener('htmx:afterSwap', updatePillsFromUrl);
     document.body.addEventListener('htmx:pushedIntoHistory', updatePillsFromUrl);

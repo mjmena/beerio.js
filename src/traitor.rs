@@ -1,0 +1,466 @@
+//! Pages for Traitor Mode. The rules themselves live in `lobby`.
+
+use askama::Template;
+use axum::{
+    extract::{Form, Path, Query, State},
+    http::{
+        header::{COOKIE, SET_COOKIE},
+        HeaderMap, StatusCode,
+    },
+    response::{
+        sse::{Event, KeepAlive, Sse},
+        Html, IntoResponse, Redirect, Response,
+    },
+    routing::{get, post},
+    Router,
+};
+use futures::stream;
+use rand::{rngs::StdRng, seq::SliceRandom, SeedableRng};
+use serde::Deserialize;
+use std::convert::Infallible;
+
+use crate::lobby::{Gathering, LobbyError, LobbyView, PlayerId, PlayerView, LOBBY_LIFETIME};
+use crate::model::Mission;
+use crate::render_response;
+use crate::state::AppState;
+
+const PLAYER_COOKIE: &str = "beerio_player";
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/traitor/create", get(setup).post(create))
+        .route("/traitor/{code}", get(lobby_page))
+        .route("/traitor/{code}/join", get(join_link).post(join))
+        .route("/traitor/{code}/name", post(rename))
+        .route("/traitor/{code}/start", post(start))
+        .route("/traitor/{code}/live", get(live))
+}
+
+#[derive(Template)]
+#[template(path = "traitor_setup.html")]
+struct SetupTemplate {
+    name: String,
+    notice: Option<String>,
+}
+
+#[derive(Template)]
+#[template(path = "traitor_lobby.html")]
+struct LobbyTemplate {
+    code: String,
+    /// What the name field holds: the player's name, or a rejected attempt.
+    name: String,
+    notice: Option<String>,
+    has_joined: bool,
+    players: Vec<PlayerView>,
+    players_needed: usize,
+}
+
+/// The part of the lobby page that is replaced on every change.
+#[derive(Template)]
+#[template(path = "partials/lobby_live.html")]
+struct LiveTemplate {
+    code: String,
+    has_joined: bool,
+    players: Vec<PlayerView>,
+    players_needed: usize,
+}
+
+/// Sent in place of the live part when the page around it is out of date.
+#[derive(Template)]
+#[template(
+    source = r##"<div hx-get="/traitor/{{ code }}" hx-trigger="load" hx-target="#app-content"></div>"##,
+    ext = "html"
+)]
+struct ReloadTemplate {
+    code: String,
+}
+
+#[derive(Template)]
+#[template(path = "traitor_role.html")]
+struct RoleTemplate {
+    is_traitor: bool,
+    player_name: String,
+    mission: Mission,
+}
+
+#[derive(Template)]
+#[template(path = "traitor_closed.html")]
+struct ClosedTemplate;
+
+#[derive(Deserialize)]
+struct NameForm {
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct LiveQuery {
+    /// Whether the page was drawn for someone who had joined.
+    joined: bool,
+}
+
+impl IntoResponse for LobbyError {
+    fn into_response(self) -> Response {
+        let status = match self {
+            Self::NoSuchLobby => StatusCode::NOT_FOUND,
+            Self::NotAPlayer => StatusCode::FORBIDDEN,
+            Self::AlreadyStarted | Self::NotEnoughPlayers | Self::NameTaken => StatusCode::CONFLICT,
+            Self::NameEmpty => StatusCode::UNPROCESSABLE_ENTITY,
+        };
+        (status, self.to_string()).into_response()
+    }
+}
+
+/// A name the player typed that was not accepted, and why.
+struct RejectedName {
+    name: String,
+    reason: LobbyError,
+}
+
+async fn setup(headers: HeaderMap) -> Html<String> {
+    let template = SetupTemplate {
+        name: String::new(),
+        notice: None,
+    };
+    render_response(headers, template.render().unwrap(), None)
+}
+
+async fn create(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Form(form): Form<NameForm>,
+) -> Response {
+    match state.lobbies.create(&form.name) {
+        Ok((code, id)) => enter_lobby(&code, &id),
+        Err(error) => {
+            let template = SetupTemplate {
+                name: form.name,
+                notice: Some(error.to_string()),
+            };
+            render_response(headers, template.render().unwrap(), None).into_response()
+        }
+    }
+}
+
+async fn join_link(Path(code): Path<String>) -> Redirect {
+    to_lobby(&code)
+}
+
+async fn join(
+    State(state): State<AppState>,
+    Path(code): Path<String>,
+    headers: HeaderMap,
+    Form(form): Form<NameForm>,
+) -> Response {
+    let current = player_id(&headers);
+    match state.lobbies.join(&code, current.as_ref(), &form.name) {
+        Ok(id) => enter_lobby(&code, &id),
+        Err(reason) => name_rejected(&state, code, headers, form.name, reason),
+    }
+}
+
+async fn rename(
+    State(state): State<AppState>,
+    Path(code): Path<String>,
+    headers: HeaderMap,
+    Form(form): Form<NameForm>,
+) -> Response {
+    let Some(id) = player_id(&headers) else {
+        return LobbyError::NotAPlayer.into_response();
+    };
+    match state.lobbies.rename(&code, &id, &form.name) {
+        Ok(()) => to_lobby(&code).into_response(),
+        Err(reason) => name_rejected(&state, code, headers, form.name, reason),
+    }
+}
+
+async fn start(
+    State(state): State<AppState>,
+    Path(code): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(id) = player_id(&headers) else {
+        return LobbyError::NotAPlayer.into_response();
+    };
+    match state.lobbies.start(&code, &id) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => error.into_response(),
+    }
+}
+
+async fn lobby_page(
+    State(state): State<AppState>,
+    Path(code): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    render_lobby(&state, code, headers, None)
+}
+
+async fn live(
+    State(state): State<AppState>,
+    Path(code): Path<String>,
+    Query(query): Query<LiveQuery>,
+    headers: HeaderMap,
+) -> Response {
+    let connection = match state.lobbies.connect(&code, player_id(&headers).as_ref()) {
+        Ok(connection) => connection,
+        Err(error) => return error.into_response(),
+    };
+    let events = stream::unfold(connection, move |mut connection| {
+        let code = code.clone();
+        async move {
+            let view = connection.next().await?;
+            let event = Event::default()
+                .event("lobby")
+                .data(render_live(code, query.joined, view));
+            Some((Ok::<_, Infallible>(event), connection))
+        }
+    });
+    Sse::new(events)
+        .keep_alive(KeepAlive::default())
+        .into_response()
+}
+
+fn render_live(code: String, page_joined: bool, view: LobbyView) -> String {
+    match view {
+        LobbyView::Gathering(lobby) if lobby.your_name.is_some() == page_joined => LiveTemplate {
+            code,
+            has_joined: page_joined,
+            players: lobby.players,
+            players_needed: lobby.players_needed,
+        }
+        .render(),
+        _ => ReloadTemplate { code }.render(),
+    }
+    .unwrap()
+}
+
+/// The right page for this person at this moment: lobby, role or closed.
+fn render_lobby(
+    state: &AppState,
+    code: String,
+    headers: HeaderMap,
+    rejected: Option<RejectedName>,
+) -> Response {
+    let view = match state.lobbies.view(&code, player_id(&headers).as_ref()) {
+        Ok(view) => view,
+        Err(error) => return error.into_response(),
+    };
+    let content = match view {
+        LobbyView::Gathering(lobby) => gathering_template(code, lobby, rejected).render(),
+        LobbyView::Playing {
+            name,
+            is_traitor,
+            seed,
+        } => RoleTemplate {
+            is_traitor,
+            player_name: name,
+            mission: traitor_mission(state, &seed),
+        }
+        .render(),
+        LobbyView::AlreadyStarted => ClosedTemplate.render(),
+    };
+    render_response(headers, content.unwrap(), None).into_response()
+}
+
+fn gathering_template(
+    code: String,
+    lobby: Gathering,
+    rejected: Option<RejectedName>,
+) -> LobbyTemplate {
+    let has_joined = lobby.your_name.is_some();
+    let (name, notice) = match rejected {
+        Some(rejected) => (rejected.name, Some(rejected.reason.to_string())),
+        None => (lobby.your_name.unwrap_or_default(), None),
+    };
+    LobbyTemplate {
+        code,
+        name,
+        notice,
+        has_joined,
+        players: lobby.players,
+        players_needed: lobby.players_needed,
+    }
+}
+
+/// Shows the form again when the name was at fault, else whatever page now applies.
+fn name_rejected(
+    state: &AppState,
+    code: String,
+    headers: HeaderMap,
+    name: String,
+    reason: LobbyError,
+) -> Response {
+    let rejected = matches!(reason, LobbyError::NameEmpty | LobbyError::NameTaken)
+        .then_some(RejectedName { name, reason });
+    render_lobby(state, code, headers, rejected)
+}
+
+fn traitor_mission(state: &AppState, seed: &str) -> Mission {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    std::hash::Hash::hash(seed, &mut hasher);
+    let mut rng = StdRng::seed_from_u64(std::hash::Hasher::finish(&hasher));
+    // Traitor Mode borrows the co-op missions for now.
+    state.missions.coop_granprix.choose(&mut rng).unwrap().clone()
+}
+
+fn to_lobby(code: &str) -> Redirect {
+    Redirect::to(&format!("/traitor/{code}"))
+}
+
+/// Sends a player to the lobby with their identity in a cookie for it alone.
+fn enter_lobby(code: &str, id: &PlayerId) -> Response {
+    let cookie = format!(
+        "{PLAYER_COOKIE}={}; Path=/traitor/{code}; Max-Age={}; HttpOnly; SameSite=Lax",
+        id.as_str(),
+        LOBBY_LIFETIME.as_secs()
+    );
+    ([(SET_COOKIE, cookie)], to_lobby(code)).into_response()
+}
+
+fn player_id(headers: &HeaderMap) -> Option<PlayerId> {
+    headers
+        .get_all(COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|cookies| cookies.split(';'))
+        .filter_map(|cookie| cookie.trim().split_once('='))
+        .find(|(name, _)| *name == PLAYER_COOKIE)
+        .map(|(_, id)| id.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{
+        body::{to_bytes, Body},
+        http::{header::LOCATION, Request},
+    };
+    use tower::ServiceExt;
+
+    struct Browser {
+        app: Router,
+        cookie: Option<String>,
+    }
+
+    struct Page {
+        status: StatusCode,
+        location: Option<String>,
+        body: String,
+    }
+
+    fn app() -> Router {
+        routes().with_state(AppState::new().unwrap())
+    }
+
+    impl Browser {
+        fn new(app: &Router) -> Self {
+            Self {
+                app: app.clone(),
+                cookie: None,
+            }
+        }
+
+        async fn send(&mut self, method: &str, path: &str, form: &str) -> Response {
+            let mut request = Request::builder()
+                .method(method)
+                .uri(path)
+                .header("content-type", "application/x-www-form-urlencoded");
+            if let Some(cookie) = &self.cookie {
+                request = request.header(COOKIE, format!("other=1; {cookie}"));
+            }
+            let request = request.body(Body::from(form.to_string())).unwrap();
+            let response = self.app.clone().oneshot(request).await.unwrap();
+            if let Some(cookie) = response.headers().get(SET_COOKIE) {
+                let cookie = cookie.to_str().unwrap();
+                assert!(cookie.contains("HttpOnly"));
+                self.cookie = Some(cookie.split(';').next().unwrap().to_string());
+            }
+            response
+        }
+
+        async fn page(&mut self, method: &str, path: &str, form: &str) -> Page {
+            let response = self.send(method, path, form).await;
+            let location = response.headers().get(LOCATION);
+            Page {
+                status: response.status(),
+                location: location.map(|l| l.to_str().unwrap().to_string()),
+                body: String::from_utf8(
+                    to_bytes(response.into_body(), usize::MAX).await.unwrap().to_vec(),
+                )
+                .unwrap(),
+            }
+        }
+
+        async fn create(&mut self, form: &str) -> String {
+            let page = self.page("POST", "/traitor/create", form).await;
+            page.location.expect("a redirect to the lobby")
+        }
+    }
+
+    #[tokio::test]
+    async fn a_whole_game() {
+        let app = app();
+        let [mut ann, mut bob, mut cat, mut dan] = [(); 4].map(|_| Browser::new(&app));
+        let lobby = ann.create("name=Ann").await;
+        for (browser, name) in [(&mut bob, "Bob"), (&mut cat, "Cat")] {
+            let join = format!("{lobby}/join");
+            let page = browser.page("POST", &join, &format!("name={name}")).await;
+            assert_eq!(page.location.as_deref(), Some(lobby.as_str()));
+        }
+        let start = format!("{lobby}/start");
+        assert_eq!(dan.page("POST", &start, "").await.status, StatusCode::FORBIDDEN);
+        assert_eq!(ann.page("POST", &start, "").await.status, StatusCode::NO_CONTENT);
+
+        let mut traitors = 0;
+        for browser in [&mut ann, &mut bob, &mut cat] {
+            let page = browser.page("GET", &lobby, "").await;
+            assert!(page.body.contains("Your Role"));
+            traitors += page.body.matches("TRAITOR").count();
+        }
+        assert_eq!(traitors, 1);
+        let late = dan.page("GET", &lobby, "").await;
+        assert!(late.body.contains("already started"));
+        assert!(!late.body.contains("Your Role"));
+    }
+
+    #[tokio::test]
+    async fn a_taken_name_shows_the_form_again() {
+        let app = app();
+        let lobby = Browser::new(&app).create("name=Ann").await;
+        let page = Browser::new(&app)
+            .page("POST", &format!("{lobby}/join"), "name=ann")
+            .await;
+        assert_eq!(page.status, StatusCode::OK);
+        assert!(page.body.contains("That name is taken"));
+        assert!(page.body.contains(r#"value="ann""#));
+    }
+
+    #[tokio::test]
+    async fn live_updates_escape_names() {
+        let app = app();
+        let mut ann = Browser::new(&app);
+        let lobby = ann.create("name=%3Cimg%20src%3Dx%3E").await;
+        let response = ann.send("GET", &format!("{lobby}/live?joined=true"), "").await;
+        let chunk = futures::StreamExt::next(&mut response.into_body().into_data_stream())
+            .await
+            .unwrap()
+            .unwrap();
+        let event = String::from_utf8(chunk.to_vec()).unwrap();
+        assert!(event.contains("event: lobby"));
+        assert!(event.contains("img src=x"));
+        assert!(!event.contains("<img"));
+    }
+
+    #[test]
+    fn live_updates_reload_a_page_drawn_for_someone_else() {
+        let gathering = LobbyView::Gathering(Gathering {
+            your_name: None,
+            players: vec![],
+            players_needed: 3,
+        });
+        let reload = r#"hx-trigger="load""#;
+        assert!(!render_live("ABCD".into(), false, gathering.clone()).contains(reload));
+        assert!(render_live("ABCD".into(), true, gathering).contains(reload));
+        assert!(render_live("ABCD".into(), false, LobbyView::AlreadyStarted).contains(reload));
+    }
+}

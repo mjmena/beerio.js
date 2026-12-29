@@ -3,7 +3,13 @@
     <h1 class="text-3xl font-bold mb-6 text-red-600">Traitor Mode</h1>
     <p class="mb-6 text-gray-600">Create a lobby and invite your friends. One of you will be the Traitor!</p>
 
-    <form action="/traitor/create" method="post">
+    <form action="/traitor/create" method="post" hx-post="/traitor/create" hx-target="#app-content" hx-push-url="true"
+      class="space-y-4">
+      <input type="text" name="name" value="{{ name }}" placeholder="Your name" aria-label="Your name"
+        class="w-full p-3 border rounded" required autofocus>
+      {% if let Some(notice) = notice %}
+      <p role="alert" class="text-sm text-red-600">{{ notice }}</p>
+      {% endif %}
       <button type="submit"
         class="w-full bg-red-600 text-white font-bold py-3 px-4 rounded hover:bg-red-700 transition duration-300">
         Create Lobby
