@@ -1,1 +1,164 @@
-/* Custom styles */
+:root {
+  --paper: #fff;
+  --ink: #1a1030;
+  --quiet: #6f6880;
+  --peek: #ffe14d;
+  --solo: #ff3d2e;
+  --solo-ink: #210300;
+  --coop: #0a5cff;
+  --loadout: #ffc400;
+  --traitor: #d91a15;
+  --innocent: #08803f;
+  --gutter: 16px;
+  --action-gap: max(14px, env(safe-area-inset-bottom));
+  --display: "Sofia Sans Extra Condensed", "Arial Narrow", system-ui, sans-serif;
+  --text: "Sofia Sans", system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; min-width: 0; margin: 0; }
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font: 500 17px/1.4 var(--text);
+  padding-bottom: calc(var(--action-gap) + 84px);
+  overflow-x: clip;
+}
+
+:focus-visible { outline: 3px solid var(--coop); outline-offset: 2px; }
+
+em {
+  font-style: normal;
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+h1 { font: 900 clamp(84px, 29vw, 150px)/.9 var(--display); padding: 22px var(--gutter) 14px; overflow-wrap: break-word; }
+h2 { font: 700 15px/1.2 var(--text); padding: 18px var(--gutter) 4px; max-width: 900px; margin: auto; }
+.lead { padding: 0 var(--gutter) 16px; font-size: 20px; max-width: 34em; }
+
+/* Tabs */
+.tabs {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: var(--paper);
+  display: flex;
+  justify-content: space-between;
+  padding: 4px var(--gutter);
+}
+.tabs a { font: 800 23px/1 var(--display); padding: 12px 2px; color: var(--quiet); text-decoration: none; }
+.tabs a[aria-current] { color: var(--ink); box-shadow: inset 0 -4px var(--ink); }
+
+/* The one thing to do on a page, in thumb reach */
+.action {
+  position: fixed;
+  z-index: 5;
+  left: 50%;
+  bottom: var(--action-gap);
+  transform: translateX(-50%);
+  width: min(100% - 32px, 460px);
+  min-height: 60px;
+  border: 0;
+  border-radius: 99px;
+  background: var(--ink);
+  color: #fff;
+  font: 900 30px/1 var(--display);
+  cursor: pointer;
+  box-shadow: 0 0 0 5px var(--paper);
+  touch-action: manipulation;
+}
+.action:active { transform: translate(-50%, 2px); }
+
+/* The wall: every name, with the drawn ones blown up where they stand */
+.wall {
+  padding: 4px var(--gutter) 12px;
+  font: 800 27px/1.22 var(--display);
+  color: var(--quiet);
+  max-width: 900px;
+  margin: auto;
+}
+.mission { display: inline-block; max-width: 100%; }
+.mission .name { all: unset; cursor: pointer; margin-right: .6em; }
+.mission .name:focus-visible { outline: 3px solid var(--coop); }
+.mission .body { display: none; }
+
+.mission.open {
+  display: block;
+  max-width: none;
+  margin: 8px calc(-1 * var(--gutter));
+  padding: 14px var(--gutter) 18px;
+  background: var(--peek);
+  color: var(--ink);
+}
+.mission.open .name { display: block; margin: 0; font-size: clamp(50px, 16.5vw, 84px); font-weight: 900; line-height: .86; text-wrap: balance; }
+.mission.open .body { display: grid; gap: 10px; padding-top: 10px; font: 500 19px/1.35 var(--text); }
+.mission.drawn.open { background: var(--solo); color: var(--solo-ink); }
+.coop .mission.drawn.open, .traitor .mission.drawn.open { background: var(--coop); color: #fff; }
+.mission.flash .name { background: var(--ink); color: #fff; }
+
+.body ul { padding-left: 1.1em; font-size: 16px; display: grid; gap: 4px; }
+.more, .roll { all: unset; justify-self: start; cursor: pointer; padding: 4px 0; font-weight: 700; font-size: 16px; text-decoration: underline; text-underline-offset: 3px; }
+.more:focus-visible, .roll:focus-visible { outline: 3px solid currentColor; }
+.mission:not(.folded) .more { display: none; }
+.mission.folded .body ul { display: none; }
+
+.item { width: 130px; height: 130px; object-fit: contain; }
+.number { font: 900 60px/1 var(--display); }
+.kit { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; text-align: center; max-width: 520px; }
+/* Always on white: the artwork is see-through where it should be white */
+.kit figure, .checklist img { background: #fff; color: var(--ink); padding: 6px 4px; border-radius: 6px; }
+.kit img { width: 100%; height: 58px; object-fit: contain; }
+.kit figcaption { font-size: 13px; line-height: 1.15; font-weight: 700; }
+
+/* app.js adds this when the drawn missions would not all fit on screen */
+.tight .mission.open { padding: 10px var(--gutter) 12px; margin-block: 4px; }
+.tight .mission.open .name { font-size: clamp(38px, 12vw, 60px); }
+.tight .mission.open .body { font-size: 17px; line-height: 1.28; gap: 6px; padding-top: 6px; }
+.tight .body ul { font-size: 15px; gap: 2px; }
+.tight h2 { padding: 8px var(--gutter) 2px; }
+.tight .item { width: 84px; height: 84px; }
+.tight .number { font-size: 44px; }
+.tight .kit img { height: 44px; }
+.tight .checklist { grid-template-columns: repeat(7, 1fr); }
+.tight .checklist img { padding: 4px 2px; }
+.waiting main { visibility: hidden; }
+
+/* Loadout: every part in the game, yours blown up */
+.parts {
+  display: grid;
+  grid-template-columns: repeat(14, 1fr);
+  /* 23 rows is the most the four walls take, so all four picks fit on one screen */
+  grid-auto-rows: min(34px, (100dvh - 184px) / 23);
+  grid-auto-flow: dense;
+  padding: 3px 12px;
+  max-width: 560px;
+  margin: auto;
+}
+.parts img { width: 100%; height: 100%; object-fit: contain; padding: 1px; opacity: .55; }
+.parts figure { grid-column: span 6; grid-row: span 4; display: flex; flex-direction: column; padding: 4px 6px 6px; background: var(--loadout); text-align: center; }
+.parts figure img { flex: 1; min-height: 0; opacity: 1; background: #fff; padding: 3px; margin-bottom: 5px; }
+.parts figcaption { font: 900 23px/.95 var(--display); }
+
+/* Traitor */
+.link { all: unset; display: block; cursor: pointer; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; padding: 8px 0; overflow-wrap: anywhere; user-select: all; }
+.link:focus-visible { outline: 3px solid var(--coop); }
+.name-form { display: grid; grid-template-columns: 1fr auto; gap: 6px 8px; padding: 0 var(--gutter) 12px; max-width: 34em; }
+.name-form label { grid-column: 1 / -1; font-weight: 700; }
+.name-form input { font: 700 19px var(--text); padding: 12px; border: 3px solid var(--ink); border-radius: 8px; color: var(--ink); background: var(--paper); }
+.name-form button { font: 900 25px/1 var(--display); padding: 0 20px; border: 0; border-radius: 8px; background: var(--ink); color: #fff; cursor: pointer; }
+.players { list-style: none; font-size: clamp(46px, 15vw, 80px); line-height: .95; max-width: none; margin: 0; }
+.players li { display: inline-block; max-width: 100%; margin-right: .3em; overflow-wrap: anywhere; }
+.players .me { color: var(--ink); }
+
+.role { background: var(--ink); color: #fff; margin-top: 6px; padding: 16px var(--gutter) 20px; font-size: 20px; line-height: 1.35; }
+.role strong { display: block; font: 900 clamp(88px, 30vw, 170px)/.85 var(--display); padding-bottom: 10px; }
+.role p:first-child { font: 800 34px/1 var(--display); }
+.shown-role { display: none; }
+.role.shown .shown-role { display: block; }
+.role.shown .hidden-role { display: none; }
+.role.shown.traitor { background: var(--traitor); }
+.role.shown.innocent { background: var(--innocent); }
+#reveal { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }

@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% import "missions.html" as missions_ui %}
+
+{% block content %}
+{% for (title, missions) in sections %}
+<h2>{{ title }}</h2>
+<div class="wall">{% call missions_ui::wall(missions, seed) %}</div>
+{% endfor %}
+{% endblock %}

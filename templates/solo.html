@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% import "missions.html" as missions_ui %}
+
+{% block content %}
+<div class="wall">{% call missions_ui::wall(missions, seed) %}</div>
+{% endblock %}
+
+{% block action %}<button class="action" id="draw" type="button">Draw again</button>{% endblock %}

@@ -1,30 +1,36 @@
+use askama::Template;
 use axum::{
-    extract::{State, Query, Form},
-    response::{Html, Redirect, IntoResponse},
+    extract::{Form, Path, Query, State},
+    http::StatusCode,
+    response::{
+        sse::{Event, KeepAlive, Sse},
+        Html, IntoResponse, Redirect, Response,
+    },
     routing::{get, post},
-    http::{HeaderMap, StatusCode},
     Router,
 };
-use axum::response::Response;
-use serde::Deserialize;
-use tower_http::services::ServeDir;
-use std::sync::Arc;
-use askama::Template;
-use rand::SeedableRng;
-use rand::rngs::StdRng;
-use rand::seq::SliceRandom;
+use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use rand::Rng;
-use axum::response::sse::{Event, Sse};
-use tokio::sync::broadcast;
-use tokio_stream::wrappers::BroadcastStream;
-use tokio_stream::StreamExt;
+use serde::Deserialize;
+use std::collections::hash_map::DefaultHasher;
 use std::convert::Infallible;
+use std::hash::{Hash, Hasher};
+use std::sync::LazyLock;
+use std::time::Duration;
+use tokio::sync::broadcast;
+use tokio_stream::{wrappers::BroadcastStream, StreamExt};
+use tower_http::services::ServeDir;
 
 mod model;
 mod state;
+mod view;
 
-use state::{AppState, Lobby, Player, LobbyStatus, LobbyEvent};
-use model::{MissionsData, Mission};
+use model::{Mission, MissionsData};
+use state::{AppState, Lobby, LobbyEvent, LobbyStatus, Player};
+use view::{Card, Thumb};
+
+/// How long a player may be gone (reload, locked phone) before leaving the lobby.
+const LEAVE_GRACE: Duration = Duration::from_secs(5);
 
 #[tokio::main]
 async fn main() {
@@ -39,7 +45,6 @@ async fn main() {
         .route("/{seed}/solo", get(solo))
         .route("/{seed}/randomizer", get(randomizer))
         .route("/all_missions", get(all_missions))
-
         .route("/{seed}/mission/{name}", get(mission_view))
         .route("/traitor/create", get(traitor_setup).post(traitor_create))
         .route("/traitor/{room_id}/join", get(traitor_join_view).post(traitor_join_action))
@@ -56,331 +61,155 @@ async fn main() {
     axum::serve(listener, app).await.unwrap();
 }
 
-// IndexTemplate removed as it was unused and caused compilation errors (missing seed)
-
-async fn root() -> axum::response::Redirect {
-    let seed = rand::thread_rng().gen::<u32>().to_string();
-    axum::response::Redirect::to(&format!("/{}/solo", seed))
-}
-
-#[derive(Template)]
-#[template(path = "layout_wrapper.html")]
-struct LayoutWrapperTemplate {
-    content: String,
-    seed: String,
-}
-
-fn render_response(headers: HeaderMap, content: String, seed: Option<String>) -> Html<String> {
-    if headers.contains_key("hx-request") {
-        Html(content)
-    } else {
-        let seed = seed.unwrap_or_else(|| rand::thread_rng().gen::<u32>().to_string());
-        let wrapper = LayoutWrapperTemplate { content, seed };
-        Html(wrapper.render().unwrap())
-    }
-}
-
-async fn seed_redirect(
-    axum::extract::Path(seed): axum::extract::Path<String>,
-) -> axum::response::Redirect {
-    axum::response::Redirect::to(&format!("/{}/solo", seed))
-}
-
-
-#[derive(Template)]
-#[template(path = "partials/coop.html")]
-struct CoopTemplate {
-    mission: Mission,
-    // We might need to pass nested data for complex missions
-    nested_mission: Option<Mission>,
-    random_item_img: Option<String>,
-    random_loadout: Option<Loadout>,
-    random_number: Option<u32>,
-    nested_gacha_items: Option<Vec<String>>,
-    view_name: String,
-}
-
-#[derive(Clone)] // Added Clone here
-struct Loadout {
-    char_img: String,
-    char_name: String,
-    kart_img: String,
-    kart_name: String,
-    wheel_img: String,
-    wheel_name: String,
-    glider_img: String,
-    glider_name: String,
-}
-
-struct MissionDisplayData {
-    mission: Mission,
-    random_item_img: Option<String>,
-    random_loadout: Option<Loadout>,
-    random_number: Option<u32>,
-    nested_mission: Option<Mission>,
-    nested_gacha_items: Option<Vec<String>>,
-}
-
-fn resolve_mission_display(mission: Mission, rng: &mut StdRng, state: &AppState) -> MissionDisplayData {
-    let random_item_img = if mission.needs_random_item {
-        let item = model::ITEMS.choose(rng).unwrap();
-        Some(format!("/assets/items/{}.png", item))
-    } else { None };
-
-    let random_loadout = if mission.needs_random_loadout {
-        let c = model::CHARACTERS.choose(rng).unwrap();
-        let k = model::KARTS.choose(rng).unwrap();
-        let w = model::WHEELS.choose(rng).unwrap();
-        let g = model::GLIDERS.choose(rng).unwrap();
-        
-        Some(Loadout {
-            char_img: format!("/assets/characters/{}.webp", c.to_lowercase().replace(" ", "_")),
-            char_name: c.to_string(),
-            kart_img: format!("/assets/karts/{}.webp", k.to_lowercase().replace(" ", "_")),
-            kart_name: k.to_string(),
-            wheel_img: format!("/assets/wheels/{}.webp", w.to_lowercase().replace(" ", "_")),
-            wheel_name: w.to_string(),
-            glider_img: format!("/assets/gliders/{}.webp", g.to_lowercase().replace(" ", "_")),
-            glider_name: g.to_string(),
-        })
-    } else { None };
-
-    let random_number = mission.needs_random_number.map(|max| rng.gen_range(1..=max));
-
-    let (nested_mission, nested_gacha_items) = if mission.needs_coop_singles {
-         let sub = state.missions.coop_single.choose(rng).cloned();
-         let gacha = sub.as_ref().and_then(|m| {
-             if m.needs_gacha_item_checklist {
-                 Some(model::GACHA_ITEMS.iter().map(|s| format!("/assets/items/{}.png", s)).collect())
-             } else { None }
-         });
-         (sub, gacha)
-    } else { (None, None) };
-
-    MissionDisplayData {
-        mission,
-        random_item_img,
-        random_loadout,
-        random_number,
-        nested_mission,
-        nested_gacha_items,
-    }
-}
-
-async fn coop(
-    State(state): State<AppState>,
-    axum::extract::Path(seed): axum::extract::Path<String>,
-    headers: HeaderMap,
-) -> Html<String> {
-    
-    // Create RNG from seed
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    std::hash::Hash::hash(&seed, &mut hasher);
-    let seed_u64 = std::hash::Hasher::finish(&hasher);
-    let mut rng = StdRng::seed_from_u64(seed_u64);
-
-    let missions = &state.missions.coop_granprix;
-    let mission = missions.choose(&mut rng).unwrap().clone();
-    
-    // Resolve dynamic content
-    let random_item_img = if mission.needs_random_item {
-        let item = model::ITEMS.choose(&mut rng).unwrap();
-        Some(format!("/assets/items/{}.png", item))
-    } else {
-        None
-    };
-
-    let random_loadout = if mission.needs_random_loadout {
-        let c = model::CHARACTERS.choose(&mut rng).unwrap();
-        let k = model::KARTS.choose(&mut rng).unwrap();
-        let w = model::WHEELS.choose(&mut rng).unwrap();
-        let g = model::GLIDERS.choose(&mut rng).unwrap();
-        
-        Some(Loadout {
-            char_img: format!("/assets/characters/{}.webp", c.to_lowercase().replace(" ", "_")),
-            char_name: c.to_string(),
-            kart_img: format!("/assets/karts/{}.webp", k.to_lowercase().replace(" ", "_")),
-            kart_name: k.to_string(),
-            wheel_img: format!("/assets/wheels/{}.webp", w.to_lowercase().replace(" ", "_")),
-            wheel_name: w.to_string(),
-            glider_img: format!("/assets/gliders/{}.webp", g.to_lowercase().replace(" ", "_")),
-            glider_name: g.to_string(),
-        })
-    } else {
-        None
-    };
-
-    let random_number = mission.needs_random_number.map(|max| {
-         rng.gen_range(1..=max)
+/// Goes in the stylesheet and script URLs. Files in the Nix store all carry the same
+/// modification time, so without it browsers would keep old copies after a deploy.
+fn asset_version() -> &'static str {
+    static VERSION: LazyLock<String> = LazyLock::new(|| {
+        let mut hasher = DefaultHasher::new();
+        include_str!("../assets/style.css").hash(&mut hasher);
+        include_str!("../assets/app.js").hash(&mut hasher);
+        format!("{:x}", hasher.finish())
     });
+    &VERSION
+}
 
-    let (nested_mission, nested_gacha_items) = if mission.needs_coop_singles {
-         let sub = state.missions.coop_single.choose(&mut rng).cloned();
-         let gacha = sub.as_ref().and_then(|m| {
-             if m.needs_gacha_item_checklist {
-                 Some(model::GACHA_ITEMS.iter().map(|s| format!("/assets/items/{}.png", s)).collect())
-             } else { None }
-         });
-         (sub, gacha)
-    } else { (None, None) };
+fn random_seed() -> String {
+    rand::thread_rng().gen::<u32>().to_string()
+}
 
-    let template = CoopTemplate {
-        mission,
-        nested_mission,
-        random_item_img,
-        random_loadout,
-        random_number,
-        nested_gacha_items,
-        view_name: "coop".to_string(),
-    };
+fn encode(text: &str) -> String {
+    utf8_percent_encode(text, NON_ALPHANUMERIC).to_string()
+}
 
-    render_response(headers, template.render().unwrap(), Some(seed))
+fn page(template: impl Template) -> Response {
+    Html(template.render().unwrap()).into_response()
 }
 
 #[derive(Template)]
-#[template(path = "partials/solo.html")]
+#[template(path = "notice.html")]
+struct NoticeTemplate {
+    tab: &'static str,
+    seed: String,
+    title: &'static str,
+    text: &'static str,
+}
+
+fn notice(status: StatusCode, tab: &'static str, title: &'static str, text: &'static str) -> Response {
+    (status, page(NoticeTemplate { tab, seed: random_seed(), title, text })).into_response()
+}
+
+fn lobby_not_found() -> Response {
+    notice(StatusCode::NOT_FOUND, "traitor", "No such lobby", "It may have closed. Open a new one and share its link.")
+}
+
+async fn root() -> Redirect {
+    Redirect::to(&format!("/{}/solo", random_seed()))
+}
+
+async fn seed_redirect(Path(seed): Path<String>) -> Redirect {
+    Redirect::to(&format!("/{}/solo", encode(&seed)))
+}
+
+// --- Missions ---
+
+#[derive(Template)]
+#[template(path = "solo.html")]
 struct SoloTemplate {
-    missions: Vec<MissionDisplayData>,
-    view_name: String,
+    tab: &'static str,
+    seed: String,
+    missions: Vec<Card>,
 }
 
-async fn solo(
-    State(state): State<AppState>,
-    axum::extract::Path(seed): axum::extract::Path<String>,
-    headers: HeaderMap,
-) -> Html<String> {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    std::hash::Hash::hash(&seed, &mut hasher);
-    let seed_u64 = std::hash::Hasher::finish(&hasher);
-    let mut rng = StdRng::seed_from_u64(seed_u64);
-    
-    // Choose 2 unique missions
-    let amount = 2;
-    let chosen: Vec<_> = state.missions.missions
-        .choose_multiple(&mut rng, amount)
-        .cloned()
-        .collect();
-    
-    let missions_data: Vec<MissionDisplayData> = chosen.into_iter()
-        .map(|m| resolve_mission_display(m, &mut rng, &state))
-        .collect();
-
-    let template = SoloTemplate {
-        missions: missions_data,
-        view_name: "solo".to_string(),
-    };
-    render_response(headers, template.render().unwrap(), Some(seed))
+async fn solo(State(state): State<AppState>, Path(seed): Path<String>) -> Response {
+    let missions = view::wall(&state.missions.missions, view::draw_solo(&seed, &state.missions));
+    page(SoloTemplate { tab: "solo", seed, missions })
 }
 
 #[derive(Template)]
-#[template(path = "partials/randomizer.html")]
+#[template(path = "coop.html")]
+struct CoopTemplate {
+    tab: &'static str,
+    seed: String,
+    missions: Vec<Card>,
+    /// Empty unless the Grand Prix mission comes with a single race one.
+    singles: Vec<Card>,
+}
+
+async fn coop(State(state): State<AppState>, Path(seed): Path<String>) -> Response {
+    let mut drawn = view::draw_coop(&seed, &state.missions);
+    let singles = match drawn.nested.take() {
+        Some(single) => view::wall(&state.missions.coop_single, vec![*single]),
+        None => vec![],
+    };
+    let missions = view::wall(&state.missions.coop_granprix, vec![drawn]);
+    page(CoopTemplate { tab: "coop", seed, missions, singles })
+}
+
+#[derive(Template)]
+#[template(path = "randomizer.html")]
 struct RandomizerTemplate {
-    loadout: Loadout,
-    view_name: String,
+    tab: &'static str,
+    seed: String,
+    walls: Vec<Vec<Thumb>>,
 }
 
-async fn randomizer(
-    axum::extract::Path(seed): axum::extract::Path<String>,
-    headers: HeaderMap,
-) -> Html<String> {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    std::hash::Hash::hash(&seed, &mut hasher);
-    let seed_u64 = std::hash::Hasher::finish(&hasher);
-    let mut rng = StdRng::seed_from_u64(seed_u64);
-    
-    let c = model::CHARACTERS.choose(&mut rng).unwrap();
-    let k = model::KARTS.choose(&mut rng).unwrap();
-    let w = model::WHEELS.choose(&mut rng).unwrap();
-    let g = model::GLIDERS.choose(&mut rng).unwrap();
-    
-    let loadout = Loadout {
-        char_img: format!("/assets/characters/{}.webp", c.to_lowercase().replace(" ", "_")),
-        char_name: c.to_string(),
-        kart_img: format!("/assets/karts/{}.webp", k.to_lowercase().replace(" ", "_")),
-        kart_name: k.to_string(),
-        wheel_img: format!("/assets/wheels/{}.webp", w.to_lowercase().replace(" ", "_")),
-        wheel_name: w.to_string(),
-        glider_img: format!("/assets/gliders/{}.webp", g.to_lowercase().replace(" ", "_")),
-        glider_name: g.to_string(),
-    };
-
-    let template = RandomizerTemplate {
-        loadout,
-        view_name: "randomizer".to_string(),
-    };
-    render_response(headers, template.render().unwrap(), Some(seed))
+async fn randomizer(Path(seed): Path<String>) -> Response {
+    let walls = view::loadout_walls(&seed);
+    page(RandomizerTemplate { tab: "randomizer", seed, walls })
 }
 
 #[derive(Template)]
-#[template(path = "partials/all_missions.html")]
-struct AllMissionsTemplate<'a> {
-    missions: &'a MissionsData,
+#[template(path = "all_missions.html")]
+struct AllMissionsTemplate {
+    tab: &'static str,
+    seed: String,
+    sections: Vec<(&'static str, Vec<Card>)>,
 }
 
-async fn all_missions(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> Html<String> {
-    let template = AllMissionsTemplate {
-        missions: &state.missions,
+/// Every mission in the game, optionally with one of them open.
+fn everything(seed: String, missions: &MissionsData, open: Option<&Mission>) -> Response {
+    let wall = |list: &[Mission]| {
+        let drawn = open.map(|m| Card::drawn(m, &mut view::seeded_rng(&seed), missions));
+        view::wall(list, drawn.into_iter().collect())
     };
-    render_response(headers, template.render().unwrap(), None)
+    let sections = vec![
+        ("Solo", wall(&missions.missions)),
+        ("Co-op Grand Prix", wall(&missions.coop_granprix)),
+        ("Co-op single race", wall(&missions.coop_single)),
+    ];
+    page(AllMissionsTemplate { tab: "all", seed, sections })
+}
+
+async fn all_missions(State(state): State<AppState>) -> Response {
+    everything(random_seed(), &state.missions, None)
 }
 
 async fn mission_view(
     State(state): State<AppState>,
-    axum::extract::Path((seed, name)): axum::extract::Path<(String, String)>,
-    headers: HeaderMap,
-) -> Html<String> {
-    // Check main.rs imports for percent_encoding, if not present we might need to rely on direct match or add it
-    // Assuming simple name match for now or re-adding helper function
-    
-    let mission = find_mission(&state.missions, &name);
-
-    if let Some(mission) = mission {
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        std::hash::Hash::hash(&seed, &mut hasher);
-        let seed_u64 = std::hash::Hasher::finish(&hasher);
-        let mut rng = StdRng::seed_from_u64(seed_u64);
-
-        let mission_display = resolve_mission_display(mission, &mut rng, &state);
-
-        let template = SoloTemplate {
-            missions: vec![mission_display],
-            view_name: format!("mission/{}", percent_encoding::utf8_percent_encode(&name, percent_encoding::NON_ALPHANUMERIC).to_string()),
-        };
-        render_response(headers, template.render().unwrap(), Some(seed))
-
-    } else {
-        Html("<h1>Mission Not Found</h1>".to_string())
+    Path((seed, name)): Path<(String, String)>,
+) -> Response {
+    let data = &state.missions;
+    let mission = data.missions.iter()
+        .chain(&data.coop_granprix)
+        .chain(&data.coop_single)
+        .find(|m| m.name.eq_ignore_ascii_case(&name));
+    match mission {
+        Some(mission) => everything(seed, data, Some(mission)),
+        None => notice(StatusCode::NOT_FOUND, "all", "No such mission", "It may have been renamed. Look for it under Everything."),
     }
 }
 
-fn find_mission(data: &MissionsData, name: &str) -> Option<Mission> {
-    // Simple lookup if encoding crate missing, otherwise use decode
-    // We didn't re-add percent_encoding to imports in my recent 'Revert' step, 
-    // but the previous Agent step 703 tried to add it. 
-    // The USER removed it in 728.
-    // I will try to use it assuming I can add the use statement or just do direct comparison if name is simple
-    // Safer to decode.
-    let name_decoded = percent_encoding::percent_decode_str(name).decode_utf8_lossy();
-    
-    data.missions.iter()
-        .chain(data.coop_granprix.iter())
-        .chain(data.coop_single.iter())
-        .find(|m| m.name.eq_ignore_ascii_case(&name_decoded))
-        .cloned()
-}
-
-// --- Traitor Mode Handlers & Structs ---
+// --- Traitor mode ---
 
 #[derive(Template)]
 #[template(path = "traitor_setup.html")]
-struct TraitorSetupTemplate;
+struct TraitorSetupTemplate {
+    tab: &'static str,
+    seed: String,
+}
 
-async fn traitor_setup(headers: HeaderMap) -> Html<String> {
-    let template = TraitorSetupTemplate;
-    render_response(headers, template.render().unwrap(), None)
+async fn traitor_setup() -> Response {
+    page(TraitorSetupTemplate { tab: "traitor", seed: random_seed() })
 }
 
 async fn traitor_create(State(state): State<AppState>) -> Redirect {
@@ -393,124 +222,107 @@ async fn traitor_create(State(state): State<AppState>) -> Redirect {
         .to_uppercase();
 
     let (tx, _rx) = broadcast::channel(100);
-
     let lobby = Lobby {
         players: Vec::new(),
         status: LobbyStatus::Waiting,
-        seed: rand::thread_rng().gen::<u32>().to_string(),
+        seed: random_seed(),
         tx,
     };
-
     state.lobbies.write().unwrap().insert(room_id.clone(), lobby);
-    
+
     Redirect::to(&format!("/traitor/{}", room_id))
+}
+
+fn lobby_url(room_id: &str, player: &str) -> String {
+    format!("/traitor/{}?player={}", encode(room_id), encode(player))
+}
+
+fn role_url(room_id: &str, player: &str) -> String {
+    format!("/traitor/{}/role?player={}", encode(room_id), encode(player))
 }
 
 #[derive(Deserialize)]
-struct JoinForm {
+struct NameForm {
     name: String,
 }
 
-async fn traitor_join_view(
-    axum::extract::Path(room_id): axum::extract::Path<String>,
-) ->  impl IntoResponse {
-    Redirect::to(&format!("/traitor/{}", room_id))
+async fn traitor_join_view(Path(room_id): Path<String>) -> Redirect {
+    Redirect::to(&format!("/traitor/{}", encode(&room_id)))
 }
 
 async fn traitor_join_action(
     State(state): State<AppState>,
-    axum::extract::Path(room_id): axum::extract::Path<String>,
-    Form(form): Form<JoinForm>,
+    Path(room_id): Path<String>,
+    Form(form): Form<NameForm>,
 ) -> Response {
-    println!("Join action triggered for room {}, name {}", room_id, form.name);
-    // 1. Lock lobbies
-    // 2. Add player if not started
     let mut lobbies = state.lobbies.write().unwrap();
-    
-    if let Some(lobby) = lobbies.get_mut(&room_id) {
-        if lobby.status != LobbyStatus::Waiting {
-             return (StatusCode::BAD_REQUEST, "Game already started").into_response();
-        }
-        
-        // Check duplicate name? For now, allow duplicates or suffix them. 
-        // Better to avoid confusion: simply allow.
-        
-        lobby.players.push(Player {
-            name: form.name.clone(),
-            is_traitor: false,
-        });
-        
-        // Redirect to lobby + set cookie ideally, but for now we'll just redirect with query param or just simple flow
-        // The user says "link to share... sign in... presses go".
-        // How do we know WHICH player this browser is? 
-        // We need a cookie or local storage. 
-        // Simplest: Redirect to lobby with ?player=NAME. Weak security but fine for casual app.
-        
-        // Encode name for URL
-        let encoded_name = percent_encoding::utf8_percent_encode(&form.name, percent_encoding::NON_ALPHANUMERIC).to_string();
-        // Broadcast update
-        let _ = lobby.tx.send(LobbyEvent::PlayerJoined(form.name.clone()));
-
-        return Redirect::to(&format!("/traitor/{}?player={}", room_id, encoded_name)).into_response();
+    let Some(lobby) = lobbies.get_mut(&room_id) else {
+        return lobby_not_found();
+    };
+    let wanted = form.name.trim();
+    if wanted.is_empty() || lobby.status != LobbyStatus::Waiting {
+        // The lobby page explains why.
+        return Redirect::to(&format!("/traitor/{}", encode(&room_id))).into_response();
     }
-
-    (StatusCode::NOT_FOUND, "Lobby not found").into_response()
+    let name = lobby.free_name(wanted);
+    lobby.players.push(Player::new(name.clone()));
+    lobby.announce_players();
+    // The name in the URL is what identifies this browser. Weak, but fine for a casual game.
+    Redirect::to(&lobby_url(&room_id, &name)).into_response()
 }
 
 #[derive(Template)]
 #[template(path = "traitor_lobby.html")]
 struct TraitorLobbyTemplate {
+    tab: &'static str,
+    seed: String,
     room_id: String,
     player_name: String,
-    players: Vec<Player>,
+    players: Vec<String>,
+    started: bool,
 }
 
 #[derive(Deserialize)]
 struct LobbyQuery {
-    player: Option<String>,
+    #[serde(default)]
+    player: String,
 }
 
 async fn traitor_lobby_view(
     State(state): State<AppState>,
-    axum::extract::Path(room_id): axum::extract::Path<String>,
-    Query(params): Query<LobbyQuery>,
-    headers: HeaderMap,
-) -> impl IntoResponse {
+    Path(room_id): Path<String>,
+    Query(LobbyQuery { player }): Query<LobbyQuery>,
+) -> Response {
     let mut lobbies = state.lobbies.write().unwrap();
-    if let Some(lobby) = lobbies.get_mut(&room_id) {
-        // If player param is missing, we treat them as "Joining"
-        // We can reuse the lobby template but conditionally render the form
-        
-        let player_name = params.player.clone().unwrap_or_default();
-        
-        if !player_name.is_empty() {
-             if lobby.status == LobbyStatus::Started {
-                 let encoded_name = percent_encoding::utf8_percent_encode(&player_name, percent_encoding::NON_ALPHANUMERIC).to_string();
-                 return Redirect::to(&format!("/traitor/{}/role?player={}", room_id, encoded_name)).into_response();
-             }
-
-             // Re-add player if missing (Reconnect logic)
-             if !lobby.players.iter().any(|p| p.name == player_name) {
-                 lobby.players.push(Player {
-                     name: player_name.clone(),
-                     is_traitor: false,
-                 });
-                 let _ = lobby.tx.send(LobbyEvent::PlayerJoined(player_name.clone()));
-             }
+    let Some(lobby) = lobbies.get_mut(&room_id) else {
+        return lobby_not_found();
+    };
+    let started = lobby.status == LobbyStatus::Started;
+    if !player.is_empty() {
+        if started {
+            return Redirect::to(&role_url(&room_id, &player)).into_response();
         }
-        
-        let template = TraitorLobbyTemplate {
-            room_id,
-            player_name,
-            players: lobby.players.clone(),
-        };
-        // We might want to pass view_name: "traitor" here if we want the pill selector to work in the lobby
-        // but for now, the user mostly cares about the swipe navigation between the main game modes.
-        return render_response(headers, template.render().unwrap(), None).into_response();
+        rejoin(lobby, &player);
     }
-    (StatusCode::NOT_FOUND, "Lobby not found").into_response()
+    page(TraitorLobbyTemplate {
+        tab: "traitor",
+        seed: random_seed(),
+        room_id,
+        player_name: player,
+        players: lobby.names(),
+        started,
+    })
 }
 
+/// Put a player back who was dropped while their phone was away.
+fn rejoin(lobby: &mut Lobby, name: &str) {
+    if lobby.player_mut(name).is_none() {
+        lobby.players.push(Player::new(name.to_string()));
+        lobby.announce_players();
+    }
+}
+
+/// Held by a player's event stream; dropped when they disconnect.
 struct PlayerLeaveGuard {
     state: AppState,
     room_id: String,
@@ -520,176 +332,153 @@ struct PlayerLeaveGuard {
 impl Drop for PlayerLeaveGuard {
     fn drop(&mut self) {
         let state = self.state.clone();
-        let room_id = self.room_id.clone();
-        let name = self.player_name.clone();
-        println!("Player {} disconnected (Drop)", name);
-        
-        // Spawn async task for cleanup since Drop is sync
+        let room_id = std::mem::take(&mut self.room_id);
+        let name = std::mem::take(&mut self.player_name);
+
+        // Drop is sync and may run while the lobbies are locked, so clean up in a task.
         tokio::spawn(async move {
+            if let Some(player) = state.lobbies.write().unwrap().get_mut(&room_id).and_then(|l| l.player_mut(&name)) {
+                player.connections = player.connections.saturating_sub(1);
+            }
+            tokio::time::sleep(LEAVE_GRACE).await;
             let mut lobbies = state.lobbies.write().unwrap();
-            if let Some(lobby) = lobbies.get_mut(&room_id) {
-                // Remove player from list
-                if let Some(pos) = lobby.players.iter().position(|p| p.name == name) {
-                    lobby.players.remove(pos);
-                    // Broadcast leave event
-                    let _ = lobby.tx.send(LobbyEvent::PlayerLeft(name));
-                    println!("Player left event broadcasted");
-                }
+            let Some(lobby) = lobbies.get_mut(&room_id) else { return };
+            // Once the game is on, everyone keeps their role whatever their phone does.
+            if lobby.status == LobbyStatus::Waiting
+                && lobby.player_mut(&name).is_some_and(|p| p.connections == 0)
+            {
+                lobby.players.retain(|p| p.name != name);
+                lobby.announce_players();
             }
         });
     }
 }
 
-// SSE Endpoint
+fn to_sse(event: LobbyEvent) -> Event {
+    match event {
+        LobbyEvent::Players(names) => Event::default().event("players").json_data(names).unwrap(),
+        LobbyEvent::GameStarted => Event::default().event("game_start").data("started"),
+    }
+}
+
 async fn traitor_lobby_sse(
     State(state): State<AppState>,
-    axum::extract::Path(room_id): axum::extract::Path<String>,
-    Query(params): Query<LobbyQuery>,
-) -> impl IntoResponse {
-    let lobbies = state.lobbies.read().unwrap();
-    
-    // We expect a player name for the connection to track presence
-    let player_name = params.player.unwrap_or_default();
-    println!("SSE request for room {} with player '{}'", room_id, player_name);
+    Path(room_id): Path<String>,
+    Query(LobbyQuery { player }): Query<LobbyQuery>,
+) -> Response {
+    let mut lobbies = state.lobbies.write().unwrap();
+    let Some(lobby) = lobbies.get_mut(&room_id) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
 
-    if let Some(lobby) = lobbies.get(&room_id) {
-        let rx = lobby.tx.subscribe();
-        let stream = BroadcastStream::new(rx);
-        
-        // Guard to handle disconnect
-        let guard = if !player_name.is_empty() {
-            println!("Player {} connected to SSE", player_name);
-            Some(Arc::new(PlayerLeaveGuard {
-                state: state.clone(),
-                room_id: room_id.clone(),
-                player_name,
-            }))
-        } else {
-            None
-        };
-
-        // Capture guard in closure
-        let stream = stream.map(move |msg| {
-             let _keep_alive = guard.as_ref();
-             match msg {
-                 Ok(LobbyEvent::PlayerJoined(name)) => {
-                     let html = format!("<li id='player-{}' class='bg-gray-50 p-3 rounded shadow-sm border flex items-center'><span class='font-medium'>{}</span></li>", name, name);
-                     Ok::<Event, Infallible>(Event::default().event("player_joined").data(html))
-                 },
-                 Ok(LobbyEvent::PlayerLeft(name)) => {
-                     let script = format!("<div id='player-{}' hx-swap-oob='delete'></div>", name);
-                     Ok::<Event, Infallible>(Event::default().event("player_left").data(script))
-                 },
-                 Ok(LobbyEvent::GameStarted) => {
-                     Ok::<Event, Infallible>(Event::default().event("game_start").data("started"))
-                 },
-                 Err(_) => Ok::<Event, Infallible>(Event::default()) // Ignore lag errors
-             }
-        });
-
-        Sse::new(stream).keep_alive(axum::response::sse::KeepAlive::default()).into_response()
+    let guard = if player.is_empty() {
+        None
     } else {
-        let (_, rx) = broadcast::channel::<LobbyEvent>(1);
-        let stream = BroadcastStream::new(rx).map(|_| Ok::<Event, Infallible>(Event::default()));
-        Sse::new(stream).keep_alive(axum::response::sse::KeepAlive::default()).into_response()
+        if lobby.status == LobbyStatus::Waiting {
+            rejoin(lobby, &player);
+        }
+        if let Some(p) = lobby.player_mut(&player) {
+            p.connections += 1;
+        }
+        Some(PlayerLeaveGuard { state: state.clone(), room_id: room_id.clone(), player_name: player })
+    };
+
+    // Start with where things stand now, for anyone who was away.
+    let mut current = vec![LobbyEvent::Players(lobby.names())];
+    if lobby.status == LobbyStatus::Started {
+        current.push(LobbyEvent::GameStarted);
     }
+    let updates = BroadcastStream::new(lobby.tx.subscribe()).filter_map(|event| event.ok());
+    let stream = tokio_stream::iter(current).chain(updates).map(move |event| {
+        let _connected = &guard;
+        Ok::<Event, Infallible>(to_sse(event))
+    });
+
+    // Tell nginx to pass events on right away.
+    ([("x-accel-buffering", "no")], Sse::new(stream).keep_alive(KeepAlive::default())).into_response()
 }
 
 async fn traitor_start(
     State(state): State<AppState>,
-    axum::extract::Path(room_id): axum::extract::Path<String>,
-) -> impl IntoResponse {
+    Path(room_id): Path<String>,
+    Query(LobbyQuery { player }): Query<LobbyQuery>,
+) -> Response {
     let mut lobbies = state.lobbies.write().unwrap();
-    if let Some(lobby) = lobbies.get_mut(&room_id) {
-        if lobby.players.len() < 1 { // Allow 1 for testing, though traitor implies >1
-             return (StatusCode::BAD_REQUEST, "Not enough players").into_response();
+    let Some(lobby) = lobbies.get_mut(&room_id) else {
+        return lobby_not_found();
+    };
+    if lobby.status == LobbyStatus::Waiting {
+        if lobby.players.is_empty() {
+            return Redirect::to(&format!("/traitor/{}", encode(&room_id))).into_response();
         }
-        if lobby.status == LobbyStatus::Started {
-            return (StatusCode::OK, "Already started").into_response();
-        }
-
-        // Assign Traitor
-        let traitor_idx = rand::thread_rng().gen_range(0..lobby.players.len());
-        lobby.players[traitor_idx].is_traitor = true;
+        let traitor = rand::thread_rng().gen_range(0..lobby.players.len());
+        lobby.players[traitor].is_traitor = true;
         lobby.status = LobbyStatus::Started;
-        
         let _ = lobby.tx.send(LobbyEvent::GameStarted);
-        
-        // Return 200 OK
-        return StatusCode::OK.into_response();
     }
-    (StatusCode::NOT_FOUND, "Lobby not found").into_response()
-}
-
-#[derive(Deserialize)]
-struct NameChangeForm {
-    name: String,
+    Redirect::to(&role_url(&room_id, &player)).into_response()
 }
 
 async fn traitor_change_name_action(
     State(state): State<AppState>,
-    axum::extract::Path((room_id, old_name)): axum::extract::Path<(String, String)>,
-    Form(form): Form<NameChangeForm>,
-) -> impl IntoResponse {
-    println!("Change name action: {} -> {}", old_name, form.name);
+    Path((room_id, old_name)): Path<(String, String)>,
+    Form(form): Form<NameForm>,
+) -> Response {
     let mut lobbies = state.lobbies.write().unwrap();
-    if let Some(lobby) = lobbies.get_mut(&room_id) {
-        
-        // Find player
-        if let Some(pos) = lobby.players.iter().position(|p| p.name == old_name) {
-            let new_name = form.name.trim().to_string();
-            if !new_name.is_empty() && new_name != old_name {
-                lobby.players[pos].name = new_name.clone();
-                // Send Leave + Join to emulate replacement
-                let _ = lobby.tx.send(LobbyEvent::PlayerLeft(old_name));
-                let _ = lobby.tx.send(LobbyEvent::PlayerJoined(new_name.clone()));
-                
-                // We need to redirect the user to update their URL params
-                let encoded_name = percent_encoding::utf8_percent_encode(&new_name, percent_encoding::NON_ALPHANUMERIC).to_string();
-                return Redirect::to(&format!("/traitor/{}?player={}", room_id, encoded_name)).into_response();
-            }
+    let Some(lobby) = lobbies.get_mut(&room_id) else {
+        return lobby_not_found();
+    };
+    let wanted = form.name.trim();
+    let mut name = old_name.clone();
+    if !wanted.is_empty() && wanted != old_name && lobby.status == LobbyStatus::Waiting {
+        let free = lobby.free_name(wanted);
+        if let Some(player) = lobby.player_mut(&old_name) {
+            player.name = free.clone();
+            // The page reconnects under the new name.
+            player.connections = 0;
+            name = free;
+            lobby.announce_players();
         }
     }
-    StatusCode::OK.into_response()
+    Redirect::to(&lobby_url(&room_id, &name)).into_response()
 }
 
 #[derive(Template)]
 #[template(path = "traitor_role.html")]
 struct TraitorRoleTemplate {
+    tab: &'static str,
+    seed: String,
     is_traitor: bool,
     player_name: String,
-    mission: Mission,
+    others: Vec<String>,
+    missions: Vec<Card>,
 }
 
 async fn traitor_role_view(
     State(state): State<AppState>,
-    axum::extract::Path(room_id): axum::extract::Path<String>,
-    Query(params): Query<LobbyQuery>,
-    headers: HeaderMap,
-) -> impl IntoResponse {
+    Path(room_id): Path<String>,
+    Query(LobbyQuery { player }): Query<LobbyQuery>,
+) -> Response {
     let lobbies = state.lobbies.read().unwrap();
-    if let Some(lobby) = lobbies.get(&room_id) {
-        // Find player
-        // Note: players have names. We trust query param.
-        if let Some(player) = lobby.players.iter().find(|p| Some(&p.name) == params.player.as_ref()) {
-            
-            // Get mission using lobby seed
-             let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            std::hash::Hash::hash(&lobby.seed, &mut hasher);
-            let seed_u64 = std::hash::Hasher::finish(&hasher);
-            let mut rng = StdRng::seed_from_u64(seed_u64);
-            
-            // Traitor mode uses coop missions "for now we can just use the coop missions"
-            let mission = state.missions.coop_granprix.choose(&mut rng).unwrap().clone();
-            
-            let template = TraitorRoleTemplate {
-                is_traitor: player.is_traitor,
-                player_name: player.name.clone(),
-                mission,
-            };
-            return render_response(headers, template.render().unwrap(), Some(lobby.seed.clone())).into_response();
-        }
-        return (StatusCode::FORBIDDEN, "Player not in lobby").into_response();
+    let Some(lobby) = lobbies.get(&room_id) else {
+        return lobby_not_found();
+    };
+    if lobby.status == LobbyStatus::Waiting {
+        return Redirect::to(&lobby_url(&room_id, &player)).into_response();
     }
-    (StatusCode::NOT_FOUND, "Lobby not found").into_response()
+    let Some(me) = lobby.players.iter().find(|p| p.name == player) else {
+        return notice(StatusCode::FORBIDDEN, "traitor", "You’re not in this game", "It started without you. Join the next one.");
+    };
+
+    // Traitor mode plays the co-op missions.
+    let mut mission = view::draw_coop(&lobby.seed, &state.missions);
+    let nested = mission.nested.take();
+    page(TraitorRoleTemplate {
+        tab: "traitor",
+        seed: lobby.seed.clone(),
+        is_traitor: me.is_traitor,
+        player_name: me.name.clone(),
+        others: lobby.names().into_iter().filter(|n| *n != me.name).collect(),
+        missions: std::iter::once(mission).chain(nested.map(|n| *n)).collect(),
+    })
 }

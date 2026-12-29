@@ -1,0 +1,24 @@
+{# A wall of mission names. Drawn ones are open and in colour; any other opens on tap. #}
+{% macro wall(missions, seed) %}
+{% for m in missions.iter() %}
+<article class="mission{% if m.lit %} open drawn{% endif %}">
+  <button class="name" type="button" aria-expanded="{{ m.lit }}">{{ m.name }}</button>
+  <div class="body">
+    <p>{{ m.description|safe }}</p>
+    {% if let Some(img) = m.item_img %}<img class="item" src="{{ img }}" alt="Your random item">{% endif %}
+    {% if let Some(number) = m.number %}<p class="number">Race {{ number }}</p>{% endif %}
+    {% if !m.loadout.is_empty() %}
+    <div class="kit">
+      {% for part in m.loadout %}<figure><img src="{{ part.img }}" alt=""><figcaption>{{ part.name }}</figcaption></figure>{% endfor %}
+    </div>
+    {% endif %}
+    {% if !m.checklist.is_empty() %}<div class="kit checklist">{% for img in m.checklist %}<img src="{{ img }}" alt="">{% endfor %}</div>{% endif %}
+    {% if !m.details.is_empty() %}
+    <button class="more" type="button">{{ m.details.len() }} more rule{% if m.details.len() > 1 %}s{% endif %}</button>
+    <ul>{% for detail in m.details %}<li>{{ detail|safe }}</li>{% endfor %}</ul>
+    {% endif %}
+    {% if m.needs_roll %}<a class="roll" href="/{{ seed|urlencode_strict }}/mission/{{ m.name|urlencode_strict }}">Roll this one</a>{% endif %}
+  </div>
+</article>
+{% endfor %}
+{% endmacro %}

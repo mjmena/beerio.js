@@ -1,29 +1,17 @@
-<div class="h-full w-full flex flex-col items-center justify-center p-4 bg-slate-900 text-white">
-  <div class="max-w-md w-full text-center space-y-8 fade-in">
+{% extends "base.html" %}
+{% import "missions.html" as missions_ui %}
 
-    <div class="space-y-2">
-      <h2 class="text-xl text-gray-400">Player: {{ player_name }}</h2>
-      <h1 class="text-4xl font-bold">Your Role</h1>
-    </div>
+{% block content %}
+<section class="role {% if is_traitor %}traitor{% else %}innocent{% endif %}" id="role">
+  <div class="hidden-role"><p>{{ player_name }}, your role is</p><strong>Secret</strong><p>Shield your screen, then hold the button.</p></div>
+  <div class="shown-role"><p>{{ player_name }}, you’re</p><strong>{% if is_traitor %}Traitor{% else %}Innocent{% endif %}</strong><p>{% if is_traitor %}Sabotage the mission. Don’t get caught.{% else %}Complete the mission. Find the traitor.{% endif %}</p></div>
+</section>
+<h2>The mission</h2>
+<div class="wall">{% call missions_ui::wall(missions, seed) %}</div>
+{% if !others.is_empty() %}
+<h2>Playing with</h2>
+<ul class="wall players">{% for name in others %}<li>{{ name }}</li>{% endfor %}</ul>
+{% endif %}
+{% endblock %}
 
-    <div class="py-8">
-      {% if is_traitor %}
-      <div class="text-6xl font-black text-red-500 animate-pulse tracking-wider">TRAITOR</div>
-      <p class="mt-4 text-lg text-red-200">Sabotage the mission. Don't get caught.</p>
-      {% else %}
-      <div class="text-6xl font-black text-green-500 tracking-wider">INNOCENT</div>
-      <p class="mt-4 text-lg text-green-200">Complete the mission. Find the traitor.</p>
-      {% endif %}
-    </div>
-
-    <div class="bg-slate-800 p-6 rounded-lg border border-slate-700 shadow-xl">
-      <h3 class="text-sm uppercase tracking-widest text-slate-400 mb-4">Current Mission</h3>
-      <div class="text-2xl font-bold mb-2">{{ mission.name }}</div>
-      <div class="text-slate-300">{{ mission.description }}</div>
-
-      <!-- We could show details here too if needed, simplified for reveal -->
-    </div>
-
-    <a href="/" class="inline-block mt-8 text-slate-500 hover:text-white transition">Back to Main Menu</a>
-  </div>
-</div>
+{% block action %}<button class="action" id="reveal" type="button">Hold to see your role</button>{% endblock %}
