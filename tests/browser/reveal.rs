@@ -53,6 +53,17 @@ async fn reveal(browser: &Client) {
     wait_until(browser, "return document.querySelector('#draw').textContent === 'Draw again'").await;
 }
 
+/// Checks that every drawn mission is above the button, with rules folded away to make room.
+async fn check_fit(browser: &Client) {
+    let fits = "const button = document.querySelector('#draw').getBoundingClientRect();
+        return scrollY === 0 && [...document.querySelectorAll('.drawn')]
+            .every((drawn) => drawn.getBoundingClientRect().bottom <= button.top)";
+    assert_eq!(browser.execute(fits, vec![]).await.unwrap(), true);
+    // Otherwise there was room to spare, and this proved nothing.
+    let folded = "return document.querySelector('.folded') !== null";
+    assert_eq!(browser.execute(folded, vec![]).await.unwrap(), true);
+}
+
 async fn visible_text(browser: &Client) -> String {
     let text = browser.execute("return document.body.innerText", vec![]).await.unwrap();
     text.as_str().unwrap().to_string()
@@ -90,6 +101,9 @@ async fn the_reveal_shows_the_draw_of_this_link_above_the_button() {
                 window.tappedAt = button.textContent;
                 button.click();
             }).observe(document.body, { attributeFilter: ['class'] });
+            new MutationObserver((changes) => {
+                if (changes.some((change) => change.target.matches('.flash'))) window.flashed = true;
+            }).observe(document.body, { attributeFilter: ['class'], subtree: true });
             button.click();
             button.click();";
         browser.execute(eager, vec![]).await.unwrap();
@@ -98,19 +112,15 @@ async fn the_reveal_shows_the_draw_of_this_link_above_the_button() {
 
         let tapped = browser.execute("return window.tappedAt", vec![]).await.unwrap();
         assert_eq!(tapped, "Draw your mission", "the eager tap came too late, or never");
+        let animated = browser.execute("return window.flashed === true", vec![]).await.unwrap();
+        assert_eq!(animated, true, "the reveal was not animated");
         let (path, _, open) = page(&browser).await;
         assert_eq!(path, "/12/coop");
         assert_eq!(open.len(), 2, "{open:?}");
         assert_eq!(open[0], "Relay");
         assert!(visible_text(&browser).await.contains("And for this race"));
 
-        let fits = "const button = document.querySelector('#draw').getBoundingClientRect();
-            return scrollY === 0 && [...document.querySelectorAll('.drawn')]
-                .every((drawn) => drawn.getBoundingClientRect().bottom <= button.top)";
-        assert_eq!(browser.execute(fits, vec![]).await.unwrap(), true);
-        // Otherwise there was room to spare, and this proved nothing.
-        let folded = "return document.querySelector('.folded') !== null";
-        assert_eq!(browser.execute(folded, vec![]).await.unwrap(), true);
+        check_fit(&browser).await;
     })
     .await;
 }
@@ -126,6 +136,7 @@ async fn each_kind_of_draw_is_revealed_once() {
 
         browser.refresh().await.unwrap();
         assert_eq!(page(&browser).await, revealed);
+        check_fit(&browser).await;
 
         browser.goto(&server.url("/12/solo")).await.unwrap();
         let (_, button, open) = page(&browser).await;
@@ -155,6 +166,7 @@ async fn drawing_again_shows_another_seed_without_a_secret() {
         assert!(path.ends_with("/coop"), "{path}");
         assert_eq!(button, "Draw again");
         assert_eq!(open.len(), 2, "{open:?}");
+        check_fit(&browser).await;
     })
     .await;
 }
