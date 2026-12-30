@@ -12,7 +12,7 @@
       {% for item in items %}<button type="button" aria-pressed="false" aria-label="{{ item.name }}"><img loading="lazy" src="{{ item.img }}" alt=""></button>{% endfor %}
     </div>
     <p class="count" aria-live="polite"><b>0</b> of {{ items.len() }} ticked</p>
-    {% when crate::draw::CardExtra::Race with (_) %}{# Has rules of its own, so it goes below: see wall. #}
+    {% when crate::draw::CardExtra::Race with (_) %}{# Has rules of its own, so it goes below: see card. #}
     {% endmatch %}{% endfor %}
     {% if !m.details.is_empty() %}
     <button class="more" type="button">{{ m.details.len() }} more rule{% if m.details.len() > 1 %}s{% endif %}</button>

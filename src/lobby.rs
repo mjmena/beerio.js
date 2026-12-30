@@ -10,11 +10,15 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use tokio::sync::watch;
+use tokio::time::Instant;
 
 /// How long an away player keeps their place before the game starts.
 const AWAY_GRACE: Duration = Duration::from_secs(30);
 /// How long a lobby exists, counted from its creation.
 pub const LOBBY_LIFETIME: Duration = Duration::from_secs(12 * 60 * 60);
+/// How long a race lasts at least. The button for the next race takes the place of the last one, so
+/// the second half of a double tap would otherwise skip a race for everyone.
+pub const SHORTEST_RACE: Duration = Duration::from_secs(2);
 const MIN_PLAYERS: usize = 3;
 /// In UTF-16 code units, to match `maxlength` on the name fields in the templates.
 const MAX_NAME_LENGTH: usize = 20;
@@ -128,6 +132,8 @@ struct Lobby {
     traitor: Option<PlayerId>,
     seed: String,
     race: usize,
+    /// When everyone moved on to this race. Nothing for the first.
+    race_began: Option<Instant>,
     changes: watch::Sender<()>,
 }
 
@@ -241,6 +247,7 @@ impl Lobbies {
             traitor: None,
             seed: rand::thread_rng().gen::<u32>().to_string(),
             race: 1,
+            race_began: None,
             changes: watch::Sender::new(()),
         };
         let id = lobby.add_player(name);
@@ -334,16 +341,18 @@ impl Lobbies {
         })
     }
 
-    /// Lets the owner move everyone on to a race. Only the next one: a second tap on the same
-    /// button must not skip a race.
+    /// Lets the owner move everyone on to the next race. Any other race is ignored, and so is a
+    /// request that comes too soon after the last, because a double tap must not skip a race.
     pub fn go_to_race(&self, code: &str, id: &PlayerId, race: usize) -> Result<(), LobbyError> {
         self.with_lobby(code, |lobby| {
             lobby.check_owner(id)?;
             if lobby.traitor.is_none() {
                 return Err(LobbyError::NotStarted);
             }
-            if race == lobby.race + 1 {
+            let too_soon = lobby.race_began.is_some_and(|began| began.elapsed() < SHORTEST_RACE);
+            if race == lobby.race + 1 && !too_soon {
                 lobby.race = race;
+                lobby.race_began = Some(Instant::now());
                 lobby.announce();
             }
             Ok(())
@@ -668,7 +677,10 @@ mod tests {
             other => panic!("not playing: {other:?}"),
         };
         connections[1].next().await; // The first call never waits.
-        for (asked, now) in [(1, 1), (3, 1), (2, 2), (2, 2), (3, 3)] {
+        for (wait, asked, now) in
+            [(0, 1, 1), (0, 3, 1), (0, 2, 2), (0, 2, 2), (1, 3, 2), (1, 3, 3), (1, 4, 3)]
+        {
+            sleep(secs(wait)).await;
             lobbies.go_to_race(&code, &ann, asked).unwrap();
             assert_eq!(race(lobbies.view(&code, Some(&bob)).unwrap()), now);
         }

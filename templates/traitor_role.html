@@ -14,12 +14,12 @@
 {% call missions_ui::strip(missions, false) %}
 <div class="race-head">
   <h2 class="race-number">Race {{ race.number }} <small>of {{ race.of }}</small></h2>
-  {# Answers "204 No Content", so the page stays put and the next race arrives live. #}
-  {% if is_owner && race.number < race.of %}<form action="/traitor/{{ code }}/race/{{ race.number + 1 }}" method="post"><button type="submit">Next race</button></form>{% endif %}
+  {# app.js sends it. The next race then arrives live. #}
+  {% if is_owner && race.number < race.of %}<form id="next-race" action="/traitor/{{ code }}/race/{{ race.number + 1 }}" method="post"><button type="submit">Next race</button></form>{% endif %}
 </div>
 <div class="wall">{% call missions_ui::drawn(race.missions) %}</div>
 {# Shows nothing: it follows the race that the owner has moved everyone on to. #}
-<div id="live" data-src="/traitor/{{ code }}/live?race={{ race.number }}" hidden></div>
+<div id="live" data-src="/traitor/{{ code }}/live?race={{ lobby_race }}" hidden></div>
 {% endmatch %}
 {% endblock %}
 

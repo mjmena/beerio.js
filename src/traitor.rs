@@ -56,6 +56,8 @@ struct RoleTemplate {
     missions: Vec<Card>,
     /// Only when the Grand Prix mission brings race missions.
     race: Option<Race>,
+    /// The race as the lobby counts it, which is what the live updates are compared with.
+    lobby_race: usize,
 }
 
 #[derive(Template)]
@@ -241,6 +243,7 @@ fn render_current(
                 is_owner,
                 missions: grand_prix,
                 race,
+                lobby_race: number,
             })
         }
         LobbyView::AlreadyStarted => page(ClosedTemplate { shell: Shell::new(Tab::Traitor) }),
@@ -291,6 +294,7 @@ fn player_id(headers: &HeaderMap) -> Option<PlayerId> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lobby::SHORTEST_RACE;
     use crate::app::tests::{app, check_frame, drawn_on, page_at};
     use axum::{
         body::{to_bytes, Body},
@@ -410,7 +414,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn the_owner_leads_everyone_to_the_next_race() {
         let app = app();
         let [mut ann, mut bob, mut cat] = [(); 3].map(|_| Browser::new(&app));
@@ -436,8 +440,15 @@ mod tests {
             if number < 4 {
                 assert_eq!(bob.page("POST", &next, "").await.status, StatusCode::FORBIDDEN);
                 assert_eq!(ann.page("POST", &next, "").await.status, StatusCode::NO_CONTENT);
+                tokio::time::sleep(SHORTEST_RACE).await;
             }
         }
+
+        // Past the last race, which no page offers, the page must still agree with its live updates.
+        ann.page("POST", &format!("{lobby}/race/5"), "").await;
+        let role = bob.page("GET", &lobby, "").await.body;
+        assert!(role.contains("Race 4 <small>of 4</small>"));
+        assert!(role.contains(&format!("{lobby}/live?race=5\"")));
     }
 
     #[tokio::test]
