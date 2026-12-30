@@ -17,12 +17,16 @@ A co-op mission that lasts a whole Grand Prix. Some bring a race mission with th
 A co-op mission that lasts a single race.
 _Avoid_: Nested mission, single, co-op single
 
+**Extra**:
+Something a mission comes with besides its rules: a random item, a random loadout, a random race number or a checklist of items. A mission has at most one. A race mission that a Grand Prix mission brings is not an extra.
+_Avoid_: Bonus, add-on
+
 **Seed**:
 The text in a link that decides what is drawn. Everyone who opens a shared link sees the same draw, until the missions themselves are edited.
 _Avoid_: Room, game ID
 
 **Draw**:
-The missions or loadout that a seed picks, with any random extras they need, such as an item or a race number.
+The missions or loadout that a seed picks, with any random extras they come with.
 _Avoid_: Roll, result, reroll
 
 **Loadout**:
