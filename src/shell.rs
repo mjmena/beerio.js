@@ -1,4 +1,4 @@
-//! The frame around every page: its tab, its navigation links and its styles. Also the notice
+//! The frame around every page: its mode, its navigation links and its styles. Also the notice
 //! page, for when there is nothing else to show.
 
 use askama::Template;
@@ -12,9 +12,11 @@ use std::sync::LazyLock;
 
 use crate::draw::random_seed;
 
-/// The tab a page belongs to.
+/// The part of the app a page belongs to. The home page and the list of everything are not modes,
+/// so no mode is marked on them.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
+    Home,
     Solo,
     Coop,
     Loadout,
@@ -26,7 +28,7 @@ pub enum Tab {
 /// Pages only make one: the rest is public because templates compile in their page's module.
 pub struct Shell {
     tab: Tab,
-    /// Carried by the links to the other tabs.
+    /// Carried by the links to the other modes.
     pub seed: String,
 }
 
@@ -36,7 +38,7 @@ impl Shell {
         Self::seeded(tab, random_seed())
     }
 
-    /// For a page about a seed, which stays the same when switching tabs.
+    /// For a page about a seed, which stays the same when switching modes.
     pub fn seeded(tab: Tab, seed: String) -> Self {
         Self { tab, seed }
     }
@@ -48,6 +50,7 @@ impl Shell {
     /// The class on `<body>`, which style.css and app.js go by.
     pub fn class(&self) -> &'static str {
         match self.tab {
+            Tab::Home => "home",
             Tab::Solo => "solo",
             Tab::Coop => "coop",
             Tab::Loadout => "randomizer",

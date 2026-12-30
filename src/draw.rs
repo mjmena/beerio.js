@@ -131,6 +131,10 @@ impl Missions {
         Ok(Self(data))
     }
 
+    pub fn count(&self) -> usize {
+        self.0.missions.len() + self.0.coop_granprix.len() + self.0.coop_race.len()
+    }
+
     /// Every solo mission, with this seed's two lit.
     pub fn solo(&self, seed: &str) -> Vec<Card> {
         let mut rng = seeded_rng(seed);

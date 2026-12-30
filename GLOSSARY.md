@@ -4,6 +4,12 @@ A party companion for Mario Kart drinking games. It hands out missions and loado
 
 ## Language
 
+### Getting around
+
+**Mode**:
+A way to play: Solo, Co-op, Loadout or Traitor. The home page offers them all, and each has its own colour.
+_Avoid_: Tab, section, game type
+
 ### Missions
 
 **Mission**:

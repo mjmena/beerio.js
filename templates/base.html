@@ -24,14 +24,18 @@
 </head>
 
 <body class="{{ shell.class() }}">
-  <nav class="tabs">
-    <a href="/{{ shell.seed|urlencode_strict }}/solo"{% if shell.is(crate::shell::Tab::Solo) %} aria-current="page"{% endif %}>Solo</a>
-    <a href="/{{ shell.seed|urlencode_strict }}/coop"{% if shell.is(crate::shell::Tab::Coop) %} aria-current="page"{% endif %}>Co-op</a>
-    <a href="/{{ shell.seed|urlencode_strict }}/randomizer"{% if shell.is(crate::shell::Tab::Loadout) %} aria-current="page"{% endif %}>Loadout</a>
-    <a href="/traitor/create"{% if shell.is(crate::shell::Tab::Traitor) %} aria-current="page"{% endif %}>Traitor</a>
-    <a href="/all_missions"{% if shell.is(crate::shell::Tab::Everything) %} aria-current="page"{% endif %}>Everything</a>
-    <button id="theme" type="button" aria-label="Light mode" aria-pressed="false" title="Switch between light and dark"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="3"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg></button>
+  {% if shell.is(crate::shell::Tab::Home) %}
+  <header class="masthead"><b>Beerio</b><button id="theme" type="button" aria-label="Light mode" aria-pressed="false" title="Switch between light and dark"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="3"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg></button></header>
+  {% else %}
+  {# The bands of the home page, folded up. app.js points Traitor at the lobby this player is in. #}
+  <nav class="modes">
+    <a href="/" aria-label="Home"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path fill="var(--solo)" d="M3 3h24v6H3z"/><path fill="var(--coop)" d="M3 9h24v6H3z"/><path fill="var(--loadout)" d="M3 15h24v6H3z"/><path fill="var(--traitor-mode)" d="M3 21h24v6H3z"/></svg></a>
+    <a class="solo-mode" href="/{{ shell.seed|urlencode_strict }}/solo" data-draw="/draw/solo"{% if shell.is(crate::shell::Tab::Solo) %} aria-current="page"{% endif %}>Solo</a>
+    <a class="coop-mode" href="/{{ shell.seed|urlencode_strict }}/coop" data-draw="/draw/coop"{% if shell.is(crate::shell::Tab::Coop) %} aria-current="page"{% endif %}>Co-op</a>
+    <a class="loadout-mode" href="/{{ shell.seed|urlencode_strict }}/randomizer" data-draw="/draw/randomizer"{% if shell.is(crate::shell::Tab::Loadout) %} aria-current="page"{% endif %}>Loadout</a>
+    <a class="traitor-mode" href="/traitor/create"{% if shell.is(crate::shell::Tab::Traitor) %} aria-current="page"{% endif %}>Traitor</a>
   </nav>
+  {% endif %}
   <main>
     {% block content %}{% endblock %}
   </main>

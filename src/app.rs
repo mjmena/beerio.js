@@ -19,7 +19,7 @@ use crate::traitor;
 /// working directory.
 pub fn build(missions: Missions) -> Router {
     Router::new()
-        .route("/", get(root))
+        .route("/", get(home))
         .route("/{seed}", get(seed_redirect))
         .route("/{seed}/coop", get(coop))
         .route("/{seed}/solo", get(solo))
@@ -33,15 +33,22 @@ pub fn build(missions: Missions) -> Router {
         .with_state(AppState::new(missions))
 }
 
-fn encode(text: &str) -> String {
+pub fn encode(text: &str) -> String {
     utf8_percent_encode(text, NON_ALPHANUMERIC).to_string()
 }
 
-async fn root() -> Redirect {
-    fresh_draw("solo").await
+#[derive(Template)]
+#[template(path = "home.html")]
+struct HomeTemplate {
+    shell: Shell,
+    mission_count: usize,
 }
 
-/// Where "Draw again" leads: the same page with a new seed.
+async fn home(State(state): State<AppState>) -> Response {
+    page(HomeTemplate { shell: Shell::new(Tab::Home), mission_count: state.missions.count() })
+}
+
+/// Where "Draw again" and the home page lead: a page with a new seed.
 async fn fresh_draw(page: &str) -> Redirect {
     Redirect::to(&format!("/{}/{page}", random_seed()))
 }
@@ -157,8 +164,9 @@ pub mod tests {
         }
     }
 
-    /// Checks the frame of a page: its tab, the class that style.css and app.js go by, and links
-    /// that work. Returns the seed in the links. `name` tells failures apart.
+    /// Checks the frame of a page: the mode it marks, which may be none, the class that style.css
+    /// and app.js go by, and links that work. Returns the seed in the links. `name` tells failures
+    /// apart.
     pub async fn check_frame(name: &str, page: &str, tab: &str, class: &str) -> String {
         assert!(page.contains(&format!("<body class=\"{class}\">")), "{name}: {page}");
         let nav = &page[page.find("<nav").unwrap()..page.find("</nav>").unwrap()];
@@ -168,27 +176,29 @@ pub mod tests {
                 .map(|rest| rest[..rest.find(end).unwrap()].to_string())
                 .collect()
         };
-        assert_eq!(after("aria-current=\"page\">", '<'), [tab], "{name}");
+        let marked = after("aria-current=\"page\">", '<');
+        assert_eq!(marked, if tab.is_empty() { vec![] } else { vec![tab] }, "{name}");
 
         let links = after("href=\"", '"');
         assert_eq!(links.len(), 5, "{name}");
         for link in &links {
             assert_eq!(get(link).await.status(), StatusCode::OK, "{link} on {name}");
         }
-        let seed = links[0].split('/').nth(1).unwrap();
+        assert_eq!(links[0], "/", "{name}");
+        let seed = links[1].split('/').nth(1).unwrap();
         assert!(!seed.is_empty(), "{name}");
-        assert_eq!(links[1..3], [format!("/{seed}/coop"), format!("/{seed}/randomizer")], "{name}");
+        assert_eq!(links[2..4], [format!("/{seed}/coop"), format!("/{seed}/randomizer")], "{name}");
         seed.to_string()
     }
 
     /// The lobby, role and closed pages are checked by the whole game in `traitor`.
     #[tokio::test]
-    async fn every_page_marks_its_tab_and_links_to_the_others() {
+    async fn every_page_marks_its_mode_and_links_to_the_others() {
         for (path, tab, class) in [
             ("/a%20b/solo", "Solo", "solo"),
             ("/a%20b/coop", "Co-op", "coop"),
             ("/a%20b/randomizer", "Loadout", "randomizer"),
-            ("/all_missions", "Everything", "all"),
+            ("/all_missions", "", "all"),
             ("/traitor/create", "Traitor", "traitor"),
             ("/traitor/GONE", "Traitor", "traitor"),
         ] {
@@ -197,6 +207,34 @@ pub mod tests {
                 assert_eq!(seed, "a%20b", "{path}");
             }
         }
+    }
+
+    #[tokio::test]
+    async fn the_home_page_leads_everywhere() {
+        let home = page_at("/").await;
+        assert!(home.contains("<body class=\"home\">"));
+        assert!(home.contains("All 8 missions"));
+        let main = home.split("<main>").nth(1).unwrap();
+        let links: Vec<&str> =
+            main.split("href=\"").skip(1).map(|rest| &rest[..rest.find('"').unwrap()]).collect();
+        assert_eq!(
+            links,
+            ["/draw/solo", "/draw/coop", "/draw/randomizer", "/traitor/create", "/all_missions"]
+        );
+        for link in links {
+            let status = get(link).await.status();
+            assert!(status.is_success() || status.is_redirection(), "{link}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_lobby_code_may_be_typed_carelessly() {
+        for (query, lobby) in [("ab1c", "AB1C"), ("+aB1c+", "AB1C"), ("a%2Fb", "A%2FB")] {
+            let response = get(&format!("/traitor?code={query}")).await;
+            assert!(response.status().is_redirection());
+            assert_eq!(response.headers()[LOCATION], format!("/traitor/{lobby}"));
+        }
+        assert_eq!(get("/traitor?code=+").await.headers()[LOCATION], "/traitor/create");
     }
 
     #[tokio::test]
