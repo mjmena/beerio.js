@@ -1,6 +1,26 @@
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 
+// --- Light and dark ---
+
+const root = document.documentElement;
+const themeButton = $('#theme');
+const showTheme = () => themeButton.setAttribute('aria-pressed', root.classList.contains('light'));
+const saveTheme = (theme) => { document.cookie = `theme=${theme}; path=/; max-age=31536000; samesite=lax`; };
+showTheme();
+// Safari drops cookies set by a script after a week, so every visit renews it.
+if (chosenTheme()) saveTheme(chosenTheme());
+themeButton.addEventListener('click', () => {
+  const light = root.classList.toggle('light');
+  showTheme();
+  saveTheme(light ? 'light' : 'dark');
+});
+// The theme may change on the device, in another tab, or while this page is kept for the back button.
+const syncTheme = () => { applyTheme(); showTheme(); };
+deviceLight.addEventListener('change', syncTheme);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncTheme(); });
+addEventListener('pageshow', (e) => { if (e.persisted) syncTheme(); });
+
 // --- Missions ---
 
 // Keep every drawn mission above the button. The order of names means nothing to players, so
