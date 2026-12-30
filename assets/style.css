@@ -101,6 +101,9 @@ h2 { font: 700 15px/1.2 var(--text); padding: 18px var(--gutter) 4px; max-width:
 .mission.open .body { display: grid; gap: 10px; padding-top: 10px; font: 500 19px/1.35 var(--text); }
 .mission.drawn.open { background: var(--solo); color: var(--solo-ink); }
 .coop .mission.drawn.open, .traitor .mission.drawn.open { background: var(--coop); color: #fff; }
+/* Not drawn yet: give nothing away, not even that a race mission comes along */
+.secret .mission.drawn.open { background: var(--peek); color: var(--ink); }
+.secret h2, .secret h2 ~ .wall { display: none; }
 .mission.flash .name { background: var(--ink); color: #fff; }
 
 .body ul { padding-left: 1.1em; font-size: 16px; display: grid; gap: 4px; }
@@ -155,9 +158,12 @@ h2 { font: 700 15px/1.2 var(--text); padding: 18px var(--gutter) 4px; max-width:
   margin: auto;
 }
 .parts img { width: 100%; height: 100%; object-fit: contain; padding: 1px; opacity: .55; }
-.parts figure { grid-column: span 6; grid-row: span 4; display: flex; flex-direction: column; padding: 4px 6px 6px; background: var(--loadout); text-align: center; }
-.parts figure img { flex: 1; min-height: 0; opacity: 1; background: #fff; padding: 3px; margin-bottom: 5px; }
-.parts figcaption { font: 900 23px/.95 var(--display); }
+.parts figcaption { display: none; font: 900 23px/.95 var(--display); }
+.parts .flash { background: var(--loadout); }
+.parts .flash, .parts .flash img { opacity: 1; }
+.parts .open { grid-column: span 6; grid-row: span 4; display: flex; flex-direction: column; padding: 4px 6px 6px; background: var(--loadout); text-align: center; }
+.parts .open img { flex: 1; min-height: 0; opacity: 1; background: #fff; padding: 3px; margin-bottom: 5px; }
+.parts .open figcaption { display: block; }
 
 /* Traitor */
 .link { all: unset; display: block; cursor: pointer; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; padding: 8px 0; overflow-wrap: anywhere; user-select: all; }
