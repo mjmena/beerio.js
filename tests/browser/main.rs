@@ -6,6 +6,8 @@
 mod lobby_page;
 mod reveal;
 
+use axum::http::Method;
+use fantoccini::wd::WebDriverCompatibleCommand;
 use fantoccini::{Client, ClientBuilder};
 use hyper_util::client::legacy::connect::HttpConnector;
 use serde_json::{json, Value};
@@ -19,6 +21,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use tokio::time::sleep;
+use url::{ParseError, Url};
 
 /// Long enough for a browser to reconnect by itself, which takes a few seconds.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -171,5 +174,28 @@ async fn wait_until(browser: &Client, script: &str) {
             panic!("never true: {script}\n{url}\n{}", browser.source().await.unwrap());
         }
         sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Has the browser run a script in every page it opens from now on, before the page's own.
+async fn run_in_every_page(browser: &Client, script: &str) {
+    browser.issue_cmd(RunInEveryPage(script.to_string())).await.unwrap();
+}
+
+/// WebDriver has no command for this, but chromedriver passes on those of Chromium itself.
+#[derive(Debug)]
+struct RunInEveryPage(String);
+
+impl WebDriverCompatibleCommand for RunInEveryPage {
+    fn endpoint(&self, base: &Url, session: Option<&str>) -> Result<Url, ParseError> {
+        base.join(&format!("session/{}/goog/cdp/execute", session.unwrap()))
+    }
+
+    fn method_and_body(&self, _: &Url) -> (Method, Option<String>) {
+        let command = json!({
+            "cmd": "Page.addScriptToEvaluateOnNewDocument",
+            "params": { "source": self.0 },
+        });
+        (Method::POST, Some(command.to_string()))
     }
 }

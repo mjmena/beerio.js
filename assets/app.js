@@ -55,13 +55,14 @@ const fontsReady = Promise.race([
   new Promise((resolve) => setTimeout(resolve, 1200)),
 ]);
 
+// Hides the page until its sizes are right. Resolves in the moment it is shown.
+function showWhenReady() {
+  document.body.classList.add('waiting');
+  return fontsReady.then(() => document.body.classList.remove('waiting'));
+}
+
 function startMissions() {
   $$('.checklist').forEach(startChecklist);
-
-  document.body.classList.add('waiting');
-  fontsReady.then(() => {
-    document.body.classList.remove('waiting');
-  });
 
   document.addEventListener('click', (e) => {
     const mission = e.target.closest('.mission');
@@ -75,10 +76,12 @@ function startMissions() {
 // The first visit to each kind of draw in a session keeps it secret until the player asks for it.
 // That reveals the draw of this very link, so a shared link still shows everyone the same.
 //
-// The page states the rest. The button's data-next is the address of a fresh draw of the same
-// kind, and its data-first is what it says before the reveal. Whatever is drawn has the class
-// `drawn`, and anything else to hide until the reveal is marked data-secret.
+// A button with the id `draw` is all it takes: the page stays hidden until the draw is ready to
+// be fitted and animated. The page states the rest. The button's data-next is the address of a
+// fresh draw of the same kind, and its data-first is what it says before the reveal. Whatever is
+// drawn has the class `drawn`, and anything else to hide until the reveal is marked data-secret.
 function startDraw(button) {
+  const ready = showWhenReady();
   const { next, first } = button.dataset;
   const revealedBefore = `revealed ${next}`;
   const again = button.textContent;
@@ -91,7 +94,7 @@ function startDraw(button) {
     $$('.drawn').forEach((d) => setOpen(d, false));
     button.textContent = first;
   } else {
-    fontsReady.then(() => {
+    ready.then(() => {
       fitDrawn();
       if (justDrew) animateDraw();
     });
@@ -113,7 +116,7 @@ function startDraw(button) {
   async function reveal() {
     state = 'revealing';
     sessionStorage.setItem(revealedBefore, '1');
-    await fontsReady;
+    await ready;
     $$('.mission.open').forEach((m) => setOpen(m, false));
     $$('.drawn').forEach((d) => setOpen(d, true));
     document.body.classList.remove('secret');
@@ -205,6 +208,8 @@ function startDraw(button) {
 
 if ($('.mission')) startMissions();
 if ($('#draw')) startDraw($('#draw'));
+// Without a draw, the names would still jump when the fonts come in.
+else if ($('.mission')) showWhenReady();
 
 // --- Traitor lobby ---
 
