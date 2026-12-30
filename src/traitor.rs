@@ -1,4 +1,5 @@
-//! Pages for Traitor Mode. The rules themselves live in `lobby`.
+//! Routes and pages for Traitor Mode. The rules themselves live in `lobby`, and the page of a
+//! lobby that is still gathering in `lobby_page`.
 
 use askama::Template;
 use axum::{
@@ -7,19 +8,15 @@ use axum::{
         header::{COOKIE, SET_COOKIE},
         HeaderMap, StatusCode,
     },
-    response::{
-        sse::{Event, KeepAlive, Sse},
-        IntoResponse, Redirect, Response,
-    },
+    response::{IntoResponse, Redirect, Response},
     routing::{get, post},
     Router,
 };
-use futures::stream;
 use serde::Deserialize;
-use std::convert::Infallible;
 
 use crate::draw::Card;
-use crate::lobby::{Gathering, LobbyError, LobbyView, PlayerId, PlayerView, LOBBY_LIFETIME};
+use crate::lobby::{LobbyError, LobbyView, PlayerId, LOBBY_LIFETIME};
+use crate::lobby_page::{self, DrawnFor, RejectedName};
 use crate::shell::{notice, page, Shell, Tab};
 use crate::state::AppState;
 
@@ -30,7 +27,7 @@ pub fn routes() -> Router<AppState> {
         // Otherwise the mission routes would take it for a seed.
         .route("/traitor", get(|| async { Redirect::to("/traitor/create") }))
         .route("/traitor/create", get(setup).post(create))
-        .route("/traitor/{code}", get(lobby_page))
+        .route("/traitor/{code}", get(current_page))
         .route("/traitor/{code}/join", get(join_link).post(join))
         .route("/traitor/{code}/name", post(rename))
         .route("/traitor/{code}/start", post(start))
@@ -44,31 +41,6 @@ struct SetupTemplate {
     shell: Shell,
     name: String,
     notice: Option<String>,
-}
-
-#[derive(Template)]
-#[template(path = "traitor_lobby.html")]
-struct LobbyTemplate {
-    shell: Shell,
-    code: String,
-    /// What the name field holds: the player's name, or a rejected attempt.
-    name: String,
-    notice: Option<String>,
-    has_joined: bool,
-    is_owner: bool,
-    players: Vec<PlayerView>,
-    players_needed: usize,
-}
-
-/// The part of the lobby page that is replaced on every change.
-#[derive(Template)]
-#[template(path = "partials/lobby_live.html")]
-struct LiveTemplate {
-    code: String,
-    has_joined: bool,
-    is_owner: bool,
-    players: Vec<PlayerView>,
-    players_needed: usize,
 }
 
 #[derive(Template)]
@@ -92,12 +64,6 @@ struct NameForm {
     name: String,
 }
 
-#[derive(Deserialize)]
-struct LiveQuery {
-    /// Whether the page was drawn for someone who had joined.
-    joined: bool,
-}
-
 impl IntoResponse for LobbyError {
     fn into_response(self) -> Response {
         let status = match self {
@@ -111,12 +77,6 @@ impl IntoResponse for LobbyError {
         };
         notice(status, Tab::Traitor, self, "Go back, or open a new lobby under Traitor.")
     }
-}
-
-/// A name the player typed that was not accepted, and why.
-struct RejectedName {
-    name: String,
-    reason: LobbyError,
 }
 
 async fn setup() -> Response {
@@ -199,70 +159,29 @@ fn no_content(result: Result<(), LobbyError>) -> Response {
     }
 }
 
-async fn lobby_page(
+async fn current_page(
     State(state): State<AppState>,
     Path(code): Path<String>,
     headers: HeaderMap,
 ) -> Response {
-    render_lobby(&state, code, headers, None)
+    render_current(&state, code, headers, None)
 }
 
 async fn live(
     State(state): State<AppState>,
     Path(code): Path<String>,
-    Query(query): Query<LiveQuery>,
+    Query(page): Query<DrawnFor>,
     headers: HeaderMap,
 ) -> Response {
-    let connection = match state.lobbies.connect(&code, player_id(&headers).as_ref()) {
-        Ok(connection) => connection,
-        // Browsers give up on an error status without telling the page why.
-        Err(LobbyError::NoSuchLobby) => {
-            let events = stream::iter([Ok::<_, Infallible>(reload_event())]);
-            return Sse::new(events).into_response();
-        }
-        Err(error) => return error.into_response(),
-    };
-    let events = stream::unfold(connection, move |mut connection| {
-        let code = code.clone();
-        async move {
-            let view = connection.next().await?;
-            let event = match render_live(code, query.joined, view) {
-                Some(html) => Event::default().event("lobby").data(html),
-                None => reload_event(),
-            };
-            Some((Ok::<_, Infallible>(event), connection))
-        }
-    });
-    let sse = Sse::new(events).keep_alive(KeepAlive::default());
-    // Tells nginx to pass each change on at once.
-    ([("x-accel-buffering", "no")], sse).into_response()
-}
-
-/// Sends the page to the lobby's own address, which shows whatever now applies.
-fn reload_event() -> Event {
-    // Browsers drop events without data.
-    Event::default().event("reload").data("now")
-}
-
-/// The live part of the page, or `None` when the page around it is out of date.
-fn render_live(code: String, page_joined: bool, view: LobbyView) -> Option<String> {
-    match view {
-        LobbyView::Gathering(lobby) if lobby.your_name.is_some() == page_joined => {
-            let template = LiveTemplate {
-                code,
-                has_joined: page_joined,
-                is_owner: lobby.you_are_owner,
-                players: lobby.players,
-                players_needed: lobby.players_needed,
-            };
-            Some(template.render().unwrap())
-        }
-        _ => None,
+    match state.lobbies.connect(&code, player_id(&headers).as_ref()) {
+        Ok(connection) => lobby_page::follow(code, page, Some(connection)),
+        Err(LobbyError::NoSuchLobby) => lobby_page::follow(code, page, None),
+        Err(error) => error.into_response(),
     }
 }
 
 /// The right page for this person at this moment: lobby, role or closed.
-fn render_lobby(
+fn render_current(
     state: &AppState,
     code: String,
     headers: HeaderMap,
@@ -273,7 +192,7 @@ fn render_lobby(
         Err(error) => return error.into_response(),
     };
     match view {
-        LobbyView::Gathering(lobby) => page(gathering_template(code, lobby, rejected)),
+        LobbyView::Gathering(lobby) => lobby_page::show(code, lobby, rejected),
         LobbyView::Playing {
             name,
             is_traitor,
@@ -285,32 +204,6 @@ fn render_lobby(
             shell: Shell::seeded(Tab::Traitor, seed),
         }),
         LobbyView::AlreadyStarted => page(ClosedTemplate { shell: Shell::new(Tab::Traitor) }),
-    }
-}
-
-fn gathering_template(
-    code: String,
-    lobby: Gathering,
-    rejected: Option<RejectedName>,
-) -> LobbyTemplate {
-    let has_joined = lobby.your_name.is_some();
-    let (name, notice) = match rejected {
-        Some(rejected) => (rejected.name, Some(rejected.reason.to_string())),
-        None => {
-            let kicked = "The owner removed you. You can join again.";
-            let notice = lobby.you_were_kicked.then(|| kicked.to_string());
-            (lobby.your_name.unwrap_or_default(), notice)
-        }
-    };
-    LobbyTemplate {
-        shell: Shell::new(Tab::Traitor),
-        code,
-        name,
-        notice,
-        has_joined,
-        is_owner: lobby.you_are_owner,
-        players: lobby.players,
-        players_needed: lobby.players_needed,
     }
 }
 
@@ -327,7 +220,7 @@ fn name_rejected(
         LobbyError::NameEmpty | LobbyError::NameTooLong | LobbyError::NameTaken
     )
     .then_some(RejectedName { name, reason });
-    render_lobby(state, code, headers, rejected)
+    render_current(state, code, headers, rejected)
 }
 
 fn to_lobby(code: &str) -> Redirect {
@@ -524,34 +417,25 @@ mod tests {
         assert!(page.body.contains("/join"));
     }
 
+    /// Following the address on the page brings the same live part that the page already shows.
     #[tokio::test]
-    async fn live_updates_escape_names() {
+    async fn a_page_follows_its_own_lobby() {
         let app = app();
-        let mut ann = Browser::new(&app);
-        let lobby = ann.create("name=%3Cimg%20src%3Dx%3E").await;
-        let response = ann.send("GET", &format!("{lobby}/live?joined=true"), "").await;
-        let chunk = futures::StreamExt::next(&mut response.into_body().into_data_stream())
-            .await
-            .unwrap()
-            .unwrap();
-        let event = String::from_utf8(chunk.to_vec()).unwrap();
-        assert!(event.contains("event: lobby"));
-        assert!(event.contains("img src=x"));
-        assert!(!event.contains("<img"));
-    }
-
-    #[tokio::test]
-    async fn an_outdated_page_is_told_to_reload() {
-        let app = app();
-        let mut ann = Browser::new(&app);
+        let [mut ann, mut bob] = [(); 2].map(|_| Browser::new(&app));
         let lobby = ann.create("name=Ann").await;
-        let response = ann.send("GET", &format!("{lobby}/live?joined=false"), "").await;
-        let chunk = futures::StreamExt::next(&mut response.into_body().into_data_stream())
-            .await
-            .unwrap()
-            .unwrap();
-        // Browsers ignore an event whose data is empty.
-        assert_eq!(chunk, "event: reload\ndata: now\n\n");
+        for browser in [&mut ann, &mut bob] {
+            let page = browser.page("GET", &lobby, "").await.body;
+            let live = page.split("data-src=\"").nth(1).unwrap().split('"').next().unwrap();
+            let response = browser.send("GET", live, "").await;
+            let chunk = futures::StreamExt::next(&mut response.into_body().into_data_stream())
+                .await
+                .unwrap()
+                .unwrap();
+            let event = String::from_utf8(chunk.to_vec()).unwrap();
+            let html = event.strip_prefix("event: lobby\n").expect(&event).trim_end();
+            let html: Vec<_> = html.lines().map(|l| l.strip_prefix("data: ").unwrap_or("")).collect();
+            assert!(page.contains(html.join("\n").trim()), "{event}\n{page}");
+        }
     }
 
     #[tokio::test]
@@ -559,23 +443,9 @@ mod tests {
         let mut ann = Browser::new(&app());
         let live = ann.page("GET", "/traitor/GONE/live?joined=true", "").await;
         assert_eq!(live.status, StatusCode::OK);
-        assert_eq!(live.body, "event: reload\ndata: now\n\n");
+        assert_eq!(live.body, "event: reload\ndata: /traitor/GONE\n\n");
         let page = ann.page("GET", "/traitor/GONE", "").await;
         assert_eq!(page.status, StatusCode::NOT_FOUND);
         assert!(page.body.contains("Lobby not found"));
-    }
-
-    #[test]
-    fn live_updates_reload_a_page_drawn_for_someone_else() {
-        let gathering = LobbyView::Gathering(Gathering {
-            your_name: None,
-            you_are_owner: false,
-            you_were_kicked: false,
-            players: vec![],
-            players_needed: 3,
-        });
-        assert!(render_live("ABCD".into(), false, gathering.clone()).is_some());
-        assert!(render_live("ABCD".into(), true, gathering).is_none());
-        assert!(render_live("ABCD".into(), false, LobbyView::AlreadyStarted).is_none());
     }
 }
