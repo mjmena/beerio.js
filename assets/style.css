@@ -14,6 +14,7 @@
   --coop: #0a5cff;
   --loadout: #ffc400;
   --traitor: #d91a15;
+  --traitor-mode: #4a2f80;
   --innocent: #08803f;
   --gutter: 16px;
   --action-gap: max(14px, env(safe-area-inset-bottom));
@@ -55,20 +56,45 @@ h1 { font: 900 clamp(84px, 29vw, 150px)/.9 var(--display); padding: 22px var(--g
 h2 { font: 700 15px/1.2 var(--text); padding: 18px var(--gutter) 4px; max-width: 900px; margin: auto; }
 .lead { padding: 0 var(--gutter) 16px; font-size: 20px; max-width: 34em; }
 
-/* Tabs */
-.tabs {
-  position: sticky;
-  top: 0;
-  z-index: 4;
-  background: var(--paper);
-  display: flex;
-  justify-content: space-between;
-  padding: 4px var(--gutter);
-}
-.tabs a { font: 800 min(23px, 6.2vw)/23px var(--display); padding: 12px 2px; color: var(--quiet); text-decoration: none; }
-.tabs a[aria-current] { color: var(--ink); box-shadow: inset 0 -4px var(--ink); }
-.tabs button { all: unset; cursor: pointer; display: grid; place-items: center; width: 30px; margin-right: -4px; color: var(--quiet); touch-action: manipulation; }
-.tabs button:focus-visible { outline: 3px solid var(--coop); }
+/* The colours of the modes */
+.solo-mode { background: var(--solo); color: var(--solo-ink); }
+.coop-mode { background: var(--coop); color: #fff; }
+.loadout-mode { background: var(--loadout); color: var(--on-bright); }
+.traitor-mode { background: var(--traitor-mode); color: #fff; }
+
+/* Home: a band for every mode, filling the screen */
+.home { padding-bottom: 0; }
+.home main { display: flex; flex-direction: column; min-height: calc(100dvh - 48px); }
+.masthead { display: flex; align-items: center; justify-content: space-between; height: 48px; padding: 0 6px 0 var(--gutter); font: 900 25px/1 var(--display); }
+.masthead button { all: unset; cursor: pointer; display: grid; place-items: center; width: 44px; height: 44px; color: var(--quiet); touch-action: manipulation; }
+.masthead button:focus-visible { outline: 3px solid var(--coop); }
+.band { flex: 1 0 auto; display: flex; flex-direction: column; justify-content: center; padding: 10px var(--gutter) 12px; font-size: 17px; line-height: 1.25; text-decoration: none; }
+.band[hidden] { display: none; }
+.band strong { display: block; font: 900 clamp(62px, min(21vw, 11.5dvh), 128px)/.84 var(--display); }
+.band span { display: block; padding-top: 10px; }
+.band small { font-weight: 700; font-size: 15px; }
+.band:focus-visible, .band a:focus-visible { outline: 3px solid currentColor; outline-offset: -5px; }
+.band.traitor-mode { flex-flow: row wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.band.traitor-mode a { flex: 1 1 190px; color: inherit; text-decoration: none; }
+.resume, .everything { flex-grow: 0; }
+.resume strong, .everything strong { font-size: 34px; line-height: 1; }
+.resume { background: var(--peek); color: var(--on-bright); }
+.resume span { padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.everything { flex-direction: row; justify-content: space-between; align-items: baseline; color: var(--ink); padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+.code-form { display: flex; }
+.code-form input, .code-form button { height: 48px; border: 0; font: 900 25px/1 var(--display); }
+.code-form input { width: 86px; border-radius: 8px 0 0 8px; background: #fff; color: var(--on-bright); text-align: center; text-transform: uppercase; }
+.code-form input::placeholder { color: #6f6880; text-transform: none; }
+.code-form button { padding: 0 14px; border-radius: 0 8px 8px 0; background: var(--on-bright); color: #fff; cursor: pointer; }
+.code-form :focus-visible { outline-color: var(--peek); }
+
+/* The same bands folded up, on every other page */
+.modes { position: sticky; top: 0; z-index: 4; display: flex; height: 50px; background: var(--paper); }
+.modes a { flex: 1 1 auto; display: grid; place-items: center; padding: 0 6px; font: 800 21px/1 var(--display); text-decoration: none; }
+.modes a:first-child { flex: 0 0 52px; }
+.modes a[aria-current] { flex-grow: 3; font-weight: 900; font-size: 32px; }
+.modes a:focus-visible { outline: 3px solid currentColor; outline-offset: -5px; }
+.modes a:first-child:focus-visible { outline-color: var(--ink); }
 
 /* The one thing to do on a page, in thumb reach */
 .action {

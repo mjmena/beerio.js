@@ -5,12 +5,13 @@ const $$ = (selector) => [...document.querySelectorAll(selector)];
 
 const root = document.documentElement;
 const themeButton = $('#theme');
-const showTheme = () => themeButton.setAttribute('aria-pressed', root.classList.contains('light'));
+// Only the home page has the button.
+const showTheme = () => themeButton?.setAttribute('aria-pressed', root.classList.contains('light'));
 const saveTheme = (theme) => { document.cookie = `theme=${theme}; path=/; max-age=31536000; samesite=lax`; };
 showTheme();
 // Safari drops cookies set by a script after a week, so every visit renews it.
 if (chosenTheme()) saveTheme(chosenTheme());
-themeButton.addEventListener('click', () => {
+themeButton?.addEventListener('click', () => {
   const light = root.classList.toggle('light');
   showTheme();
   saveTheme(light ? 'light' : 'dark');
@@ -20,6 +21,59 @@ const syncTheme = () => { applyTheme(); showTheme(); };
 deviceLight.addEventListener('change', syncTheme);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) syncTheme(); });
 addEventListener('pageshow', (e) => { if (e.persisted) syncTheme(); });
+
+// --- Getting around ---
+
+// Kept for this tab: `last` is what the home page offers to carry on with, and `lobby` is where
+// Traitor leads from the other modes.
+const carryOnWith = (mode, what) => {
+  sessionStorage.setItem('last', JSON.stringify({ href: location.pathname, mode, what }));
+};
+const lastPlayed = () => JSON.parse(sessionStorage.getItem('last'));
+
+function rememberLobby() {
+  const here = location.pathname;
+  if ($('#role, #live[data-src$="joined=true"]')) {
+    sessionStorage.setItem('lobby', here);
+    carryOnWith('Traitor', `Lobby ${here.split('/').pop()}`);
+    return;
+  }
+  // The lobby is gone, or this player is no longer in it.
+  if (sessionStorage.getItem('lobby') === here) sessionStorage.removeItem('lobby');
+  if (lastPlayed()?.href === here) sessionStorage.removeItem('last');
+}
+if (document.body.matches('.traitor')) rememberLobby();
+
+// Asking for a mode is asking for its draw, so the first one is revealed on arrival. A link from
+// the home page always makes a new draw. The others keep the seed, to find the same draw again.
+for (const link of $$('[data-draw]')) {
+  link.addEventListener('click', (e) => {
+    // Opened in another tab, which has a session of its own.
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const { draw } = link.dataset;
+    const isNew = link.getAttribute('href') === draw;
+    if (isNew || !sessionStorage.getItem(`revealed ${draw}`)) sessionStorage.setItem('justDrew', '1');
+    sessionStorage.setItem(`revealed ${draw}`, '1');
+  });
+}
+
+function showWaysBack() {
+  const last = lastPlayed();
+  const resume = $('#resume');
+  if (resume) {
+    resume.hidden = !last;
+    if (last) {
+      resume.href = last.href;
+      resume.querySelector('strong').textContent = last.mode;
+      resume.querySelector('span').textContent = last.what;
+    }
+  }
+  // Within Traitor, it is the way to open another lobby.
+  const traitor = $('.modes .traitor-mode:not([aria-current])');
+  if (traitor) traitor.href = sessionStorage.getItem('lobby') ?? '/traitor/create';
+}
+showWaysBack();
+addEventListener('pageshow', (e) => { if (e.persisted) showWaysBack(); });
 
 // --- Missions ---
 
@@ -94,6 +148,7 @@ function startDraw(button) {
     $$('.drawn').forEach((d) => setOpen(d, false));
     button.textContent = first;
   } else {
+    rememberDraw();
     ready.then(() => {
       fitDrawn();
       if (justDrew) animateDraw();
@@ -106,6 +161,11 @@ function startDraw(button) {
     else if (state === 'shown') drawAgain();
   });
 
+  function rememberDraw() {
+    const names = $$('.mission.drawn .name, .parts .drawn figcaption').map((name) => name.textContent);
+    carryOnWith($('.modes [aria-current]').textContent, names.join(', '));
+  }
+
   function drawAgain() {
     sessionStorage.setItem('justDrew', '1');
     location.href = next;
@@ -116,6 +176,7 @@ function startDraw(button) {
   async function reveal() {
     state = 'revealing';
     sessionStorage.setItem(revealedBefore, '1');
+    rememberDraw();
     await ready;
     $$('.mission.open').forEach((m) => setOpen(m, false));
     $$('.drawn').forEach((d) => setOpen(d, true));

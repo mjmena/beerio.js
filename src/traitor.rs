@@ -14,6 +14,7 @@ use axum::{
 };
 use serde::Deserialize;
 
+use crate::app::encode;
 use crate::draw::Card;
 use crate::lobby::{LobbyError, LobbyView, PlayerId, LOBBY_LIFETIME};
 use crate::lobby_page::{self, DrawnFor, RejectedName};
@@ -25,7 +26,7 @@ const PLAYER_COOKIE: &str = "beerio_player";
 pub fn routes() -> Router<AppState> {
     Router::new()
         // Otherwise the mission routes would take it for a seed.
-        .route("/traitor", get(|| async { Redirect::to("/traitor/create") }))
+        .route("/traitor", get(find))
         .route("/traitor/create", get(setup).post(create))
         .route("/traitor/{code}", get(current_page))
         .route("/traitor/{code}/join", get(join_link).post(join))
@@ -76,6 +77,20 @@ impl IntoResponse for LobbyError {
             Self::NameEmpty | Self::NameTooLong => StatusCode::UNPROCESSABLE_ENTITY,
         };
         notice(status, Tab::Traitor, self, "Go back, or open a new lobby under Traitor.")
+    }
+}
+
+#[derive(Deserialize)]
+struct CodeForm {
+    #[serde(default)]
+    code: String,
+}
+
+/// Where the lobby code on the home page is sent.
+async fn find(Query(form): Query<CodeForm>) -> Redirect {
+    match form.code.trim() {
+        "" => Redirect::to("/traitor/create"),
+        code => to_lobby(&encode(&code.to_uppercase())),
     }
 }
 

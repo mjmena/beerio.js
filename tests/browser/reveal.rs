@@ -6,7 +6,7 @@ use fantoccini::Client;
 use serde_json::{json, Value};
 
 /// Every co-op draw is Relay with a race mission, and has more rules than fit on a phone.
-fn missions() -> Value {
+pub fn missions() -> Value {
     let rule = "A rule that is long enough to take up two lines on the screen of a small phone";
     json!({
         "missions": [
@@ -28,7 +28,7 @@ fn missions() -> Value {
 }
 
 /// The path, what the button says, and the names of whatever is open, once the page has settled.
-async fn page(browser: &Client) -> (String, String, Vec<String>) {
+pub async fn page(browser: &Client) -> (String, String, Vec<String>) {
     let settled = "return document.readyState === 'complete'
         && !document.body.classList.contains('waiting')
         && !document.querySelector('.flash')";

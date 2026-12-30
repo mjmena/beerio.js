@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+
+{% block content %}
+{# app.js shows this once there is something to carry on with. #}
+<a class="band resume" id="resume" hidden><small>Carry on with</small><strong></strong><span></span></a>
+<a class="band solo-mode" href="/draw/solo" data-draw="/draw/solo"><strong>Solo</strong><span>Two missions of your own</span></a>
+<a class="band coop-mode" href="/draw/coop" data-draw="/draw/coop"><strong>Co-op</strong><span>One mission you all share</span></a>
+<a class="band loadout-mode" href="/draw/randomizer" data-draw="/draw/randomizer"><strong>Loadout</strong><span>A random racer, kart, wheels and glider</span></a>
+<div class="band traitor-mode">
+  <a href="/traitor/create"><strong>Traitor</strong><span>A shared mission, and one of you is sinking it</span></a>
+  <form class="code-form" action="/traitor">
+    <input name="code" aria-label="Lobby code" placeholder="Code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+    <button type="submit">Join</button>
+  </form>
+</div>
+<a class="band everything" href="/all_missions"><strong>Everything</strong><span>All {{ mission_count }} missions</span></a>
+{% endblock %}
