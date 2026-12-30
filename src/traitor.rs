@@ -18,8 +18,8 @@ use futures::stream;
 use serde::Deserialize;
 use std::convert::Infallible;
 
-use crate::app::{notice, page, random_seed};
 use crate::lobby::{Gathering, LobbyError, LobbyView, PlayerId, PlayerView, LOBBY_LIFETIME};
+use crate::shell::{notice, page, Shell, Tab};
 use crate::state::AppState;
 use crate::view::{self, Card};
 
@@ -41,8 +41,7 @@ pub fn routes() -> Router<AppState> {
 #[derive(Template)]
 #[template(path = "traitor_setup.html")]
 struct SetupTemplate {
-    tab: &'static str,
-    seed: String,
+    shell: Shell,
     name: String,
     notice: Option<String>,
 }
@@ -50,8 +49,7 @@ struct SetupTemplate {
 #[derive(Template)]
 #[template(path = "traitor_lobby.html")]
 struct LobbyTemplate {
-    tab: &'static str,
-    seed: String,
+    shell: Shell,
     code: String,
     /// What the name field holds: the player's name, or a rejected attempt.
     name: String,
@@ -76,8 +74,7 @@ struct LiveTemplate {
 #[derive(Template)]
 #[template(path = "traitor_role.html")]
 struct RoleTemplate {
-    tab: &'static str,
-    seed: String,
+    shell: Shell,
     is_traitor: bool,
     player_name: String,
     /// The co-op mission, and the single race one if it comes with one.
@@ -87,8 +84,7 @@ struct RoleTemplate {
 #[derive(Template)]
 #[template(path = "traitor_closed.html")]
 struct ClosedTemplate {
-    tab: &'static str,
-    seed: String,
+    shell: Shell,
 }
 
 #[derive(Deserialize)]
@@ -113,7 +109,7 @@ impl IntoResponse for LobbyError {
             | Self::CannotKickYourself => StatusCode::CONFLICT,
             Self::NameEmpty | Self::NameTooLong => StatusCode::UNPROCESSABLE_ENTITY,
         };
-        notice(status, "traitor", self, "Go back, or open a new lobby under Traitor.")
+        notice(status, Tab::Traitor, self, "Go back, or open a new lobby under Traitor.")
     }
 }
 
@@ -128,7 +124,7 @@ async fn setup() -> Response {
 }
 
 fn setup_page(name: String, notice: Option<String>) -> Response {
-    page(SetupTemplate { tab: "traitor", seed: random_seed(), name, notice })
+    page(SetupTemplate { shell: Shell::new(Tab::Traitor), name, notice })
 }
 
 async fn create(
@@ -283,13 +279,12 @@ fn render_lobby(
             is_traitor,
             seed,
         } => page(RoleTemplate {
-            tab: "traitor",
             is_traitor,
             player_name: name,
             missions: traitor_missions(state, &seed),
-            seed,
+            shell: Shell::seeded(Tab::Traitor, seed),
         }),
-        LobbyView::AlreadyStarted => page(ClosedTemplate { tab: "traitor", seed: random_seed() }),
+        LobbyView::AlreadyStarted => page(ClosedTemplate { shell: Shell::new(Tab::Traitor) }),
     }
 }
 
@@ -308,8 +303,7 @@ fn gathering_template(
         }
     };
     LobbyTemplate {
-        tab: "traitor",
-        seed: random_seed(),
+        shell: Shell::new(Tab::Traitor),
         code,
         name,
         notice,

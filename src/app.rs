@@ -4,21 +4,18 @@ use askama::Template;
 use axum::{
     extract::{Path, State},
     http::StatusCode,
-    response::{Html, IntoResponse, Redirect, Response},
+    response::{Redirect, Response},
     routing::get,
     Router,
 };
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
-use rand::Rng;
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
-use std::sync::LazyLock;
 use tower_http::services::ServeDir;
 
 use crate::model::{Mission, MissionsData};
+use crate::shell::{notice, page, Shell, Tab};
 use crate::state::AppState;
 use crate::traitor;
-use crate::view::{self, Card, Thumb};
+use crate::view::{self, random_seed, Card, Thumb};
 
 /// Every route, ready to serve, with no lobbies yet. Assets are read from `assets` in the
 /// working directory.
@@ -36,42 +33,8 @@ pub fn build(missions: MissionsData) -> Router {
         .with_state(AppState::new(missions))
 }
 
-/// Goes in the stylesheet and script URLs. Files in the Nix store all carry the same
-/// modification time, so without it browsers would keep old copies after a deploy.
-pub fn asset_version() -> &'static str {
-    static VERSION: LazyLock<String> = LazyLock::new(|| {
-        let mut hasher = DefaultHasher::new();
-        include_str!("../assets/style.css").hash(&mut hasher);
-        include_str!("../assets/app.js").hash(&mut hasher);
-        format!("{:x}", hasher.finish())
-    });
-    &VERSION
-}
-
-pub fn random_seed() -> String {
-    rand::thread_rng().gen::<u32>().to_string()
-}
-
 fn encode(text: &str) -> String {
     utf8_percent_encode(text, NON_ALPHANUMERIC).to_string()
-}
-
-pub fn page(template: impl Template) -> Response {
-    Html(template.render().unwrap()).into_response()
-}
-
-#[derive(Template)]
-#[template(path = "notice.html")]
-struct NoticeTemplate {
-    tab: &'static str,
-    seed: String,
-    title: String,
-    text: &'static str,
-}
-
-pub fn notice(status: StatusCode, tab: &'static str, title: impl ToString, text: &'static str) -> Response {
-    let template = NoticeTemplate { tab, seed: random_seed(), title: title.to_string(), text };
-    (status, page(template)).into_response()
 }
 
 async fn root() -> Redirect {
@@ -87,8 +50,7 @@ async fn seed_redirect(Path(seed): Path<String>) -> Redirect {
 #[derive(Template)]
 #[template(path = "solo.html")]
 struct SoloTemplate {
-    tab: &'static str,
-    seed: String,
+    shell: Shell,
     missions: Vec<Card>,
 }
 
@@ -99,14 +61,13 @@ async fn solo(State(state): State<AppState>, Path(seed): Path<String>) -> Respon
         &seed,
         &state.missions,
     );
-    page(SoloTemplate { tab: "solo", seed, missions })
+    page(SoloTemplate { shell: Shell::seeded(Tab::Solo, seed), missions })
 }
 
 #[derive(Template)]
 #[template(path = "coop.html")]
 struct CoopTemplate {
-    tab: &'static str,
-    seed: String,
+    shell: Shell,
     missions: Vec<Card>,
     /// Empty unless the Grand Prix mission comes with a single race one.
     singles: Vec<Card>,
@@ -119,27 +80,25 @@ async fn coop(State(state): State<AppState>, Path(seed): Path<String>) -> Respon
         None => vec![],
     };
     let missions = view::wall(&state.missions.coop_granprix, vec![drawn], &seed, &state.missions);
-    page(CoopTemplate { tab: "coop", seed, missions, singles })
+    page(CoopTemplate { shell: Shell::seeded(Tab::Coop, seed), missions, singles })
 }
 
 #[derive(Template)]
 #[template(path = "randomizer.html")]
 struct RandomizerTemplate {
-    tab: &'static str,
-    seed: String,
+    shell: Shell,
     walls: Vec<Vec<Thumb>>,
 }
 
 async fn randomizer(Path(seed): Path<String>) -> Response {
     let walls = view::loadout_walls(&seed);
-    page(RandomizerTemplate { tab: "randomizer", seed, walls })
+    page(RandomizerTemplate { shell: Shell::seeded(Tab::Loadout, seed), walls })
 }
 
 #[derive(Template)]
 #[template(path = "all_missions.html")]
 struct AllMissionsTemplate {
-    tab: &'static str,
-    seed: String,
+    shell: Shell,
     sections: Vec<(&'static str, Vec<Card>)>,
 }
 
@@ -154,7 +113,7 @@ fn everything(seed: String, missions: &MissionsData, open: Option<&Mission>) -> 
         ("Co-op Grand Prix", wall(&missions.coop_granprix)),
         ("Co-op single race", wall(&missions.coop_single)),
     ];
-    page(AllMissionsTemplate { tab: "all", seed, sections })
+    page(AllMissionsTemplate { shell: Shell::seeded(Tab::Everything, seed), sections })
 }
 
 async fn all_missions(State(state): State<AppState>) -> Response {
@@ -172,7 +131,7 @@ async fn mission_view(
         .find(|m| m.name.eq_ignore_ascii_case(&name));
     match mission {
         Some(mission) => everything(seed, data, Some(mission)),
-        None => notice(StatusCode::NOT_FOUND, "all", "No such mission", "It may have been renamed. Look for it under Everything."),
+        None => notice(StatusCode::NOT_FOUND, Tab::Everything, "No such mission", "It may have been renamed. Look for it under Everything."),
     }
 }
 
@@ -253,6 +212,45 @@ pub mod tests {
             let response = get(path).await;
             assert_eq!(response.status(), StatusCode::OK, "{path}");
             assert!(body(response).await.contains(content), "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn every_page_marks_its_tab_and_links_to_the_others() {
+        for (path, tab) in [
+            ("/a%20b/solo", "Solo"),
+            ("/a%20b/coop", "Co-op"),
+            ("/a%20b/randomizer", "Loadout"),
+            ("/a%20b/mission/Kit", "Everything"),
+            ("/all_missions", "Everything"),
+            ("/12/mission/Nope", "Everything"),
+            ("/traitor/create", "Traitor"),
+            ("/traitor/GONE", "Traitor"),
+        ] {
+            let page = body(get(path).await).await;
+            let nav = &page[page.find("<nav").unwrap()..page.find("</nav>").unwrap()];
+            let current: Vec<&str> = nav
+                .split("aria-current=\"page\">")
+                .skip(1)
+                .map(|rest| &rest[..rest.find('<').unwrap()])
+                .collect();
+            assert_eq!(current, [tab], "{path}");
+
+            let links: Vec<&str> = nav
+                .split("href=\"")
+                .skip(1)
+                .map(|rest| &rest[..rest.find('"').unwrap()])
+                .collect();
+            assert_eq!(links.len(), 5, "{path}");
+            for link in &links {
+                assert_eq!(get(link).await.status(), StatusCode::OK, "{link} on {path}");
+            }
+            let seed = links[0].split('/').nth(1).unwrap();
+            assert!(!seed.is_empty(), "{path}");
+            assert_eq!(links[1..3], [format!("/{seed}/coop"), format!("/{seed}/randomizer")], "{path}");
+            if path.starts_with("/a%20b/") {
+                assert_eq!(seed, "a%20b", "{path}");
+            }
         }
     }
 

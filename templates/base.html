@@ -8,17 +8,17 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Extra+Condensed:wght@800;900&family=Sofia+Sans:wght@500;700&display=swap">
-  <link rel="stylesheet" href="/assets/style.css?v={{ crate::app::asset_version() }}">
-  <script src="/assets/app.js?v={{ crate::app::asset_version() }}" defer></script>
+  <link rel="stylesheet" href="/assets/style.css?v={{ shell.asset_version() }}">
+  <script src="/assets/app.js?v={{ shell.asset_version() }}" defer></script>
 </head>
 
-<body class="{{ tab }}">
+<body class="{{ shell.class() }}">
   <nav class="tabs">
-    <a href="/{{ seed|urlencode_strict }}/solo"{% if tab == "solo" %} aria-current="page"{% endif %}>Solo</a>
-    <a href="/{{ seed|urlencode_strict }}/coop"{% if tab == "coop" %} aria-current="page"{% endif %}>Co-op</a>
-    <a href="/{{ seed|urlencode_strict }}/randomizer"{% if tab == "randomizer" %} aria-current="page"{% endif %}>Loadout</a>
-    <a href="/traitor/create"{% if tab == "traitor" %} aria-current="page"{% endif %}>Traitor</a>
-    <a href="/all_missions"{% if tab == "all" %} aria-current="page"{% endif %}>Everything</a>
+    <a href="/{{ shell.seed|urlencode_strict }}/solo"{% if shell.is(crate::shell::Tab::Solo) %} aria-current="page"{% endif %}>Solo</a>
+    <a href="/{{ shell.seed|urlencode_strict }}/coop"{% if shell.is(crate::shell::Tab::Coop) %} aria-current="page"{% endif %}>Co-op</a>
+    <a href="/{{ shell.seed|urlencode_strict }}/randomizer"{% if shell.is(crate::shell::Tab::Loadout) %} aria-current="page"{% endif %}>Loadout</a>
+    <a href="/traitor/create"{% if shell.is(crate::shell::Tab::Traitor) %} aria-current="page"{% endif %}>Traitor</a>
+    <a href="/all_missions"{% if shell.is(crate::shell::Tab::Everything) %} aria-current="page"{% endif %}>Everything</a>
   </nav>
   <main>
     {% block content %}{% endblock %}
