@@ -4,6 +4,26 @@ A party companion for Mario Kart drinking games. It hands out missions and loado
 
 ## Language
 
+### Missions and draws
+
+**Seed**:
+The text in a link that decides its draw. Everyone who opens the link sees the same draw, until the missions themselves are edited.
+
+**Draw**:
+What a seed picks for one mode: two solo missions, a co-op mission or a loadout.
+_Avoid_: Roll, pick, result
+
+**Loadout**:
+A racer, kart, wheels and glider to play with.
+_Avoid_: Build, kit, randomizer
+
+**Grand Prix mission**:
+A co-op mission that lasts a whole Grand Prix. Some bring a race mission with them.
+
+**Race mission**:
+A co-op mission that lasts a single race.
+_Avoid_: Nested mission, single, co-op single
+
 ### Missions
 
 **Mission**:
