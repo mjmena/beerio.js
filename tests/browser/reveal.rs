@@ -5,7 +5,7 @@ use super::{run_in_every_page, wait_until, with_phone};
 use fantoccini::Client;
 use serde_json::{json, Value};
 
-/// Every co-op draw is Relay with a race mission, and has more rules than fit on a phone.
+/// Every co-op draw is Relay with race missions, which have more rules than fit on a phone.
 pub fn missions() -> Value {
     let rule = "A rule that is long enough to take up two lines on the screen of a small phone";
     json!({
@@ -17,12 +17,11 @@ pub fn missions() -> Value {
         "coop_granprix": [{
             "name": "Relay",
             "description": "",
-            "details": vec![rule; 12],
             "extras": [{ "type": "random", "pick": "race_mission" }],
         }],
         "coop_race": [
-            { "name": "Hands", "description": "" },
-            { "name": "Feet", "description": "" },
+            { "name": "Hands", "description": "", "details": vec![rule; 12] },
+            { "name": "Feet", "description": "", "details": vec![rule; 12] },
         ],
     })
 }
@@ -50,7 +49,8 @@ async fn tap_draw(browser: &Client) {
 
 async fn reveal(browser: &Client) {
     tap_draw(browser).await;
-    wait_until(browser, "return document.querySelector('#draw').textContent === 'Draw again'").await;
+    let revealed = "return !document.querySelector('#draw').textContent.startsWith('Draw your')";
+    wait_until(browser, revealed).await;
 }
 
 /// Checks that every drawn mission is above the button, with rules folded away to make room.
@@ -79,7 +79,7 @@ async fn a_first_visit_gives_nothing_away() {
         assert!(open.is_empty(), "{open:?}");
         let text = visible_text(&browser).await;
         assert!(text.contains("Relay"), "{text}");
-        for secret in ["for this race", "Hands", "Feet"] {
+        for secret in ["Race 1", "Grand Prix rules", "Hands", "Feet"] {
             assert!(!text.contains(secret), "{text}");
         }
     })
@@ -107,7 +107,7 @@ async fn the_reveal_shows_the_draw_of_this_link_above_the_button() {
             button.click();
             button.click();";
         browser.execute(eager, vec![]).await.unwrap();
-        wait_until(&browser, "return document.querySelector('#draw').textContent === 'Draw again'")
+        wait_until(&browser, "return document.querySelector('#draw').textContent === 'Next race'")
             .await;
 
         let tapped = browser.execute("return window.tappedAt", vec![]).await.unwrap();
@@ -116,9 +116,11 @@ async fn the_reveal_shows_the_draw_of_this_link_above_the_button() {
         assert_eq!(animated, true, "the reveal was not animated");
         let (path, _, open) = page(&browser).await;
         assert_eq!(path, "/12/coop");
-        assert_eq!(open.len(), 2, "{open:?}");
-        assert_eq!(open[0], "Relay");
-        assert!(visible_text(&browser).await.contains("And for this race"));
+        assert_eq!(open.len(), 1, "{open:?}");
+        let text = visible_text(&browser).await;
+        for part in ["Relay", "Race 1 of 4"] {
+            assert_eq!(text.matches(part).count(), 1, "{part}: {text}");
+        }
 
         check_fit(&browser).await;
     })
@@ -146,27 +148,78 @@ async fn each_kind_of_draw_is_revealed_once() {
     .await;
 }
 
+/// Waits for another page, and for its draw to land. The draw is open in the page as served,
+/// closes while it is animated, and opens again when it lands. The animation starts in the same
+/// moment as `waiting` ends.
+async fn land_on(browser: &Client, address: &str) {
+    let landed = format!(
+        "return {address}
+            && document.readyState === 'complete'
+            && !document.body.classList.contains('waiting')
+            && document.querySelectorAll('.drawn.open').length === 1"
+    );
+    wait_until(browser, &landed).await;
+}
+
 #[tokio::test]
 #[ignore = "needs a browser"]
-async fn drawing_again_shows_another_seed_without_a_secret() {
+async fn every_race_has_its_own_mission_until_a_new_grand_prix() {
     with_phone(missions(), |server, browser| async move {
         browser.goto(&server.url("/12/coop")).await.unwrap();
         page(&browser).await;
         reveal(&browser).await;
-        tap_draw(&browser).await;
-        wait_until(&browser, "return location.pathname !== '/12/coop'").await;
-        // The draw is open in the page as served, closes while it is animated, and opens again
-        // when it lands. The animation starts in the same moment as `waiting` ends.
-        let landed = "return document.readyState === 'complete'
-            && !document.body.classList.contains('waiting')
-            && document.querySelectorAll('.drawn.open').length === 2";
-        wait_until(&browser, landed).await;
+        let mut last = page(&browser).await.2;
+        for number in 2..=4 {
+            tap_draw(&browser).await;
+            land_on(&browser, &format!("location.search === '?race={number}'")).await;
+            let (path, button, open) = page(&browser).await;
+            assert_eq!(path, "/12/coop");
+            assert_eq!(button, if number < 4 { "Next race" } else { "New Grand Prix" });
+            assert_eq!(open.len(), 1, "{open:?}");
+            // There are only two to draw from, so they take turns.
+            assert_ne!(open, last);
+            assert!(visible_text(&browser).await.contains(&format!("Race {number} of 4")));
+            check_fit(&browser).await;
+            last = open;
+        }
 
-        let (path, button, open) = page(&browser).await;
+        // The modes lead back to the same race, after a look at another one.
+        browser.execute("document.querySelector('.modes .solo-mode').click()", vec![]).await.unwrap();
+        wait_until(&browser, "return location.pathname === '/12/solo'").await;
+        page(&browser).await;
+        browser.execute("document.querySelector('.modes .coop-mode').click()", vec![]).await.unwrap();
+        land_on(&browser, "location.search === '?race=4'").await;
+
+        // So does the home page.
+        browser.goto(&server.url("/")).await.unwrap();
+        browser.execute("document.querySelector('#resume').click()", vec![]).await.unwrap();
+        land_on(&browser, "location.search === '?race=4'").await;
+
+        tap_draw(&browser).await;
+        land_on(&browser, "location.pathname !== '/12/coop'").await;
+        let (path, button, _) = page(&browser).await;
         assert!(path.ends_with("/coop"), "{path}");
-        assert_eq!(button, "Draw again");
-        assert_eq!(open.len(), 2, "{open:?}");
+        assert_eq!(button, "Next race");
+        assert!(visible_text(&browser).await.contains("Race 1 of 4"));
         check_fit(&browser).await;
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn the_grand_prix_rules_offer_another_grand_prix() {
+    with_phone(missions(), |server, browser| async move {
+        browser.goto(&server.url("/12/coop?race=2")).await.unwrap();
+        page(&browser).await;
+        reveal(&browser).await;
+        let offer = "Draw a new Grand Prix mission";
+        assert!(!visible_text(&browser).await.contains(offer));
+        browser.execute("document.querySelector('.strip summary').click()", vec![]).await.unwrap();
+        assert!(visible_text(&browser).await.contains(offer));
+        browser.execute("document.querySelector('.strip a').click()", vec![]).await.unwrap();
+        land_on(&browser, "location.pathname !== '/12/coop'").await;
+        assert!(visible_text(&browser).await.contains("Race 1 of 4"));
     })
     .await;
 }
@@ -236,13 +289,13 @@ async fn pages_with_a_draw_or_missions_stay_hidden_until_the_fonts_are_in() {
 async fn drawing_again_shows_nothing_of_the_draw_before_it_is_animated() {
     with_phone(missions(), |server, browser| async move {
         run_in_every_page(&browser, SLOW_FONTS).await;
-        for (kind, drawn) in [("solo", 2), ("coop", 2), ("randomizer", 4)] {
+        for (kind, drawn) in [("solo", 2), ("coop", 1), ("randomizer", 4)] {
             let path = format!("/12/{kind}");
             browser.goto(&server.url(&path)).await.unwrap();
             page(&browser).await;
             reveal(&browser).await;
             tap_draw(&browser).await;
-            wait_until(&browser, &format!("return location.pathname !== '{path}'")).await;
+            wait_until(&browser, &format!("return location.pathname + location.search !== '{path}'")).await;
             let landed = format!(
                 "return seen.animated && !document.querySelector('.flash')
                     && document.querySelectorAll('.drawn.open').length === {drawn}"

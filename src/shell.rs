@@ -30,6 +30,8 @@ pub struct Shell {
     tab: Tab,
     /// Carried by the links to the other modes.
     pub seed: String,
+    /// Which race of its Grand Prix this page shows. Carried by the link to Co-op.
+    pub race: Option<usize>,
 }
 
 impl Shell {
@@ -40,7 +42,11 @@ impl Shell {
 
     /// For a page about a seed, which stays the same when switching modes.
     pub fn seeded(tab: Tab, seed: String) -> Self {
-        Self { tab, seed }
+        Self { tab, seed, race: None }
+    }
+
+    pub fn at_race(self, race: Option<usize>) -> Self {
+        Self { race, ..self }
     }
 
     pub fn is(&self, tab: Tab) -> bool {

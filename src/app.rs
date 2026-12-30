@@ -2,15 +2,16 @@
 
 use askama::Template;
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     response::{Redirect, Response},
     routing::get,
     Router,
 };
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
+use serde::Deserialize;
 use tower_http::services::ServeDir;
 
-use crate::draw::{self, random_seed, Card, Coop, Missions, Sections, Thumb};
+use crate::draw::{self, random_seed, Card, Coop, Missions, Race, Sections, Thumb};
 use crate::shell::{page, Shell, Tab};
 use crate::state::AppState;
 use crate::traitor;
@@ -76,13 +77,25 @@ async fn solo(State(state): State<AppState>, Path(seed): Path<String>) -> Respon
 struct CoopTemplate {
     shell: Shell,
     missions: Vec<Card>,
-    /// Empty unless the Grand Prix mission brings a race mission.
-    races: Vec<Card>,
+    /// Only when the Grand Prix mission brings race missions.
+    race: Option<Race>,
 }
 
-async fn coop(State(state): State<AppState>, Path(seed): Path<String>) -> Response {
-    let Coop { grand_prix, races } = state.missions.coop(&seed);
-    page(CoopTemplate { shell: Shell::seeded(Tab::Coop, seed), missions: grand_prix, races })
+#[derive(Deserialize)]
+struct CoopQuery {
+    /// Which race of the Grand Prix: the first, unless this is a number.
+    race: Option<String>,
+}
+
+async fn coop(
+    State(state): State<AppState>,
+    Path(seed): Path<String>,
+    Query(query): Query<CoopQuery>,
+) -> Response {
+    let number = query.race.and_then(|race| race.parse().ok()).unwrap_or(1);
+    let Coop { grand_prix, race } = state.missions.coop(&seed, number);
+    let shell = Shell::seeded(Tab::Coop, seed).at_race(race.as_ref().map(|race| race.number));
+    page(CoopTemplate { shell, missions: grand_prix, race })
 }
 
 #[derive(Template)]
@@ -187,7 +200,8 @@ pub mod tests {
         assert_eq!(links[0], "/", "{name}");
         let seed = links[1].split('/').nth(1).unwrap();
         assert!(!seed.is_empty(), "{name}");
-        assert_eq!(links[2..4], [format!("/{seed}/coop"), format!("/{seed}/randomizer")], "{name}");
+        assert_eq!(links[2].split('?').next().unwrap(), format!("/{seed}/coop"), "{name}");
+        assert_eq!(links[3], format!("/{seed}/randomizer"), "{name}");
         seed.to_string()
     }
 
@@ -248,7 +262,7 @@ pub mod tests {
     async fn draw_again_leads_to_a_fresh_seed_on_the_same_page() {
         for kind in ["solo", "coop", "randomizer"] {
             let page = page_at(&format!("/12/{kind}")).await;
-            let next = page.split("data-next=\"").nth(1).unwrap().split('"').next().unwrap();
+            let next = page.split("id=\"draw\" type=\"button\" data-draw=\"").nth(1).unwrap().split('"').next().unwrap();
             let mut links = vec![];
             for _ in 0..2 {
                 let response = get(next).await;
@@ -270,10 +284,35 @@ pub mod tests {
         let (before, rest) = page.split_once("<section data-secret>").unwrap();
         let (secret, after) = rest.split_once("</section>").unwrap();
         assert_eq!(drawn_on(secret), ["Feet"]);
-        assert!(secret.contains("<h2>And for this race</h2>"));
+        assert!(secret.contains("Race 1 <small>of 4</small>"));
         for shown in [before, after] {
-            assert!(!shown.contains("Feet") && !shown.contains("for this race"), "{shown}");
+            assert!(!shown.contains("Feet") && !shown.contains("Race 1"), "{shown}");
         }
+    }
+
+    #[tokio::test]
+    async fn the_button_leads_through_the_races_and_then_to_a_new_grand_prix() {
+        let mut races = vec![];
+        for number in 1..=4 {
+            let page = page_at(&format!("/12/coop?race={number}")).await;
+            assert!(page.contains(&format!("Race {number} <small>of 4</small>")));
+            let drawn = drawn_on(&page);
+            assert_eq!(drawn[0], "Relay");
+            assert!(page.contains(&format!("href=\"/12/coop?race={number}\"")));
+            races.push(drawn[1].to_string());
+            let button = page.split("id=\"draw\"").nth(1).unwrap();
+            if number < 4 {
+                assert!(button.contains(&format!("data-next=\"?race={}\"", number + 1)));
+                assert!(button.contains(">Next race<"));
+            } else {
+                assert!(!button.contains("data-next"));
+                assert!(button.contains(">New Grand Prix<"));
+            }
+        }
+        // There are three to draw from.
+        races[..3].sort();
+        assert_eq!(races[..3], ["Eyes", "Feet", "Hands"]);
+        assert!(page_at("/12/coop?race=x").await.contains("Race 1 <small>"));
     }
 
     /// Without this, a draw that is still secret could flash up before app.js hides it.

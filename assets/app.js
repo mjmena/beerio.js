@@ -27,7 +27,7 @@ addEventListener('pageshow', (e) => { if (e.persisted) syncTheme(); });
 // Kept for this tab: `last` is what the home page offers to carry on with, and `lobby` is where
 // Traitor leads from the other modes.
 const carryOnWith = (mode, what) => {
-  sessionStorage.setItem('last', JSON.stringify({ href: location.pathname, mode, what }));
+  sessionStorage.setItem('last', JSON.stringify({ href: location.pathname + location.search, mode, what }));
 };
 const lastPlayed = () => JSON.parse(sessionStorage.getItem('last'));
 
@@ -46,7 +46,7 @@ if (document.body.matches('.traitor')) rememberLobby();
 
 // Asking for a mode is asking for its draw, so the first one is revealed on arrival. A link from
 // the home page always makes a new draw. The others keep the seed, to find the same draw again.
-for (const link of $$('[data-draw]')) {
+for (const link of $$('a[data-draw]')) {
   link.addEventListener('click', (e) => {
     // Opened in another tab, which has a session of its own.
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -68,6 +68,13 @@ function showWaysBack() {
       resume.querySelector('span').textContent = last.what;
     }
   }
+  // Co-op leads back to the race that was last shown, which only pages about a race know.
+  const coop = $('.modes .coop-mode');
+  if (coop) {
+    const race = `race ${coop.pathname}`;
+    if (coop.search && document.body.matches('.coop, .traitor')) sessionStorage.setItem(race, coop.search);
+    else coop.search = sessionStorage.getItem(race) ?? '';
+  }
   // Within Traitor, it is the way to open another lobby.
   const traitor = $('.modes .traitor-mode:not([aria-current])');
   if (traitor) traitor.href = sessionStorage.getItem('lobby') ?? '/traitor/create';
@@ -85,9 +92,9 @@ function setOpen(mission, open) {
 // Item checklists: tap to tick. Kept for this tab, so a reload mid Grand Prix loses nothing.
 function startChecklist(list) {
   const items = [...list.querySelectorAll('button')];
-  const mission = list.closest('.mission');
+  const mission = list.closest('.mission, .strip');
   const number = [...mission.querySelectorAll('.checklist')].indexOf(list);
-  const key = `ticked ${location.pathname} ${mission.querySelector('.name').textContent} ${number}`;
+  const key = `ticked ${location.pathname} ${mission.querySelector('.name, summary b').textContent} ${number}`;
   const ticked = () => items.filter((i) => i.getAttribute('aria-pressed') === 'true');
   const count = () => { list.nextElementSibling.querySelector('b').textContent = ticked().length; };
 
@@ -131,13 +138,15 @@ function startMissions() {
 // That reveals the draw of this very link, so a shared link still shows everyone the same.
 //
 // A button with the id `draw` is all it takes: the page stays hidden until the draw is ready to
-// be fitted and animated. The page states the rest. The button's data-next is the address of a
-// fresh draw of the same kind, and its data-first is what it says before the reveal. Whatever is
-// drawn has the class `drawn`, and anything else to hide until the reveal is marked data-secret.
+// be fitted and animated. The page states the rest. The button's data-draw is the address of a
+// fresh draw of the same kind, and its data-first is what it says before the reveal. It leads to a
+// fresh draw, unless its data-next says otherwise. Whatever is drawn has the class `drawn`.
+// Anything else to hide until the reveal is marked data-secret, and anything that is gone after it
+// data-until-reveal.
 function startDraw(button) {
   const ready = showWhenReady();
-  const { next, first } = button.dataset;
-  const revealedBefore = `revealed ${next}`;
+  const { draw, next = draw, first } = button.dataset;
+  const revealedBefore = `revealed ${draw}`;
   const again = button.textContent;
   let state = sessionStorage.getItem(revealedBefore) ? 'shown' : 'secret';
   const justDrew = sessionStorage.getItem('justDrew');
@@ -148,7 +157,7 @@ function startDraw(button) {
     $$('.drawn').forEach((d) => setOpen(d, false));
     button.textContent = first;
   } else {
-    rememberDraw();
+    leaveSecret();
     ready.then(() => {
       fitDrawn();
       if (justDrew) animateDraw();
@@ -161,8 +170,14 @@ function startDraw(button) {
     else if (state === 'shown') drawAgain();
   });
 
+  function leaveSecret() {
+    document.body.classList.remove('secret');
+    $$('[data-until-reveal]').forEach((part) => part.remove());
+    rememberDraw();
+  }
+
   function rememberDraw() {
-    const names = $$('.mission.drawn .name, .parts .drawn figcaption').map((name) => name.textContent);
+    const names = $$('.strip summary b, .mission.drawn .name, .parts .drawn figcaption').map((name) => name.textContent);
     carryOnWith($('.modes [aria-current]').textContent, names.join(', '));
   }
 
@@ -176,11 +191,10 @@ function startDraw(button) {
   async function reveal() {
     state = 'revealing';
     sessionStorage.setItem(revealedBefore, '1');
-    rememberDraw();
     await ready;
     $$('.mission.open').forEach((m) => setOpen(m, false));
     $$('.drawn').forEach((d) => setOpen(d, true));
-    document.body.classList.remove('secret');
+    leaveSecret();
     fitDrawn();
     scrollTo(0, 0);
     await animateDraw();
@@ -196,8 +210,6 @@ function startDraw(button) {
     if (!drawn.length || !action) return true;
 
     const last = drawn.at(-1);
-    const lastWall = last.parentElement;
-    const rest = $('#rest');
     const fits = () => last.getBoundingClientRect().bottom + scrollY <= action.getBoundingClientRect().top - 8;
 
     // Clear out every name ahead of the last drawn mission, remembering where it stood.
@@ -209,12 +221,12 @@ function startDraw(button) {
       const before = drawn.find((d) => d.parentElement === wall && missions.indexOf(d) > missions.indexOf(m)) ?? null;
       let group = groups.find((g) => g.wall === wall && g.before === before);
       if (!group) {
-        group = { wall, before, overflow: wall === lastWall ? wall : rest.querySelector('.wall'), names: [] };
+        group = { wall, before, names: [] };
         groups.push(group);
       }
       group.names.push(m);
     }
-    for (const g of groups) g.overflow.append(...g.names);
+    for (const g of groups) g.wall.append(...g.names);
 
     // Still too tall with no names at all: tighten up, then fold away the longest rules.
     if (!fits()) document.body.classList.add('tight');
@@ -233,11 +245,10 @@ function startDraw(button) {
         const next = name.nextSibling;
         g.wall.insertBefore(name, g.before);
         if (fits()) return true;
-        g.overflow.insertBefore(name, next);
+        g.wall.insertBefore(name, next);
         return false;
       });
     }
-    if (rest) rest.hidden = !rest.querySelector('.mission');
     return fits();
   }
 

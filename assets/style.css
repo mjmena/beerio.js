@@ -176,12 +176,25 @@ h2 { font: 700 15px/1.2 var(--text); padding: 18px var(--gutter) 4px; max-width:
 .kit .item figcaption::first-letter { text-transform: uppercase; }
 .kit figcaption { font-size: 13px; line-height: 1.15; font-weight: 700; }
 
+/* A Grand Prix with race missions: this race fills the page, and the rest is one tap away */
+.strip { background: var(--secret); color: #fff; }
+.strip summary { display: flex; justify-content: space-between; gap: 12px; padding: 12px var(--gutter); list-style: none; cursor: pointer; }
+.strip summary::-webkit-details-marker { display: none; }
+.strip summary b { font: 800 25px/1 var(--display); }
+.strip summary small { font: 700 15px/25px var(--text); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.strip summary:focus-visible { outline: 3px solid currentColor; outline-offset: -5px; }
+.strip .body { display: grid; gap: 10px; padding: 0 var(--gutter) 10px; }
+.strip .more { display: none; }
+.strip a { justify-self: start; padding: 8px 0; color: inherit; font-weight: 700; text-underline-offset: 3px; }
+.race-number { font-size: clamp(60px, 19vw, 100px); padding: 16px var(--gutter) 6px; max-width: 900px; margin: auto; }
+.race-number small { font: inherit; color: var(--quiet); }
+
 /* app.js adds this when the drawn missions would not all fit on screen */
 .tight .mission.open { padding: 10px var(--gutter) 12px; margin-block: 4px; }
 .tight .mission.open .name { font-size: clamp(38px, 12vw, 60px); }
 .tight .mission.open .body { font-size: 17px; line-height: 1.28; gap: 6px; padding-top: 6px; }
 .tight .body ul { font-size: 15px; gap: 2px; }
-.tight h2 { padding: 8px var(--gutter) 2px; }
+.tight .race-number { font-size: 44px; padding-top: 8px; }
 .tight .number { font-size: 44px; }
 .tight .kit img { height: 44px; }
 .tight .kit .item img { height: 60px; }
