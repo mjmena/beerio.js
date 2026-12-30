@@ -25,6 +25,9 @@ pub fn build(missions: MissionsData) -> Router {
         .route("/{seed}/coop", get(coop))
         .route("/{seed}/solo", get(solo))
         .route("/{seed}/randomizer", get(randomizer))
+        .route("/draw/coop", get(|| fresh_draw("coop")))
+        .route("/draw/solo", get(|| fresh_draw("solo")))
+        .route("/draw/randomizer", get(|| fresh_draw("randomizer")))
         .route("/all_missions", get(all_missions))
         .merge(traitor::routes())
         .nest_service("/assets", ServeDir::new("assets"))
@@ -36,7 +39,12 @@ fn encode(text: &str) -> String {
 }
 
 async fn root() -> Redirect {
-    Redirect::to(&format!("/{}/solo", random_seed()))
+    fresh_draw("solo").await
+}
+
+/// Where "Draw again" leads: the same page with a new seed.
+async fn fresh_draw(page: &str) -> Redirect {
+    Redirect::to(&format!("/{}/{page}", random_seed()))
 }
 
 async fn seed_redirect(Path(seed): Path<String>) -> Redirect {
@@ -197,6 +205,46 @@ pub mod tests {
         let response = get("/traitor").await;
         assert!(response.status().is_redirection());
         assert_eq!(response.headers()[LOCATION], "/traitor/create");
+    }
+
+    #[tokio::test]
+    async fn draw_again_leads_to_a_fresh_seed_on_the_same_page() {
+        for kind in ["solo", "coop", "randomizer"] {
+            let page = page_at(&format!("/12/{kind}")).await;
+            let next = page.split("data-next=\"").nth(1).unwrap().split('"').next().unwrap();
+            let mut links = vec![];
+            for _ in 0..2 {
+                let response = get(next).await;
+                assert!(response.status().is_redirection(), "{next}");
+                let link = response.headers()[LOCATION].to_str().unwrap().to_string();
+                assert!(link.ends_with(&format!("/{kind}")), "{link}");
+                assert_eq!(get(&link).await.status(), StatusCode::OK, "{link}");
+                links.push(link);
+            }
+            assert_ne!(links[0], links[1]);
+        }
+    }
+
+    /// Only the parts marked secret are hidden before the reveal. The drawn cards are not marked:
+    /// app.js closes them, so they look like any other name.
+    #[tokio::test]
+    async fn the_whole_race_section_is_marked_secret() {
+        let page = page_at("/12/coop").await;
+        let (before, rest) = page.split_once("<section data-secret>").unwrap();
+        let (secret, after) = rest.split_once("</section>").unwrap();
+        assert_eq!(drawn_on(secret), ["Feet"]);
+        assert!(secret.contains("<h2>And for this race</h2>"));
+        for shown in [before, after] {
+            assert!(!shown.contains("Feet") && !shown.contains("for this race"), "{shown}");
+        }
+    }
+
+    /// Without this, a draw that is still secret could flash up before app.js hides it.
+    #[tokio::test]
+    async fn the_script_holds_the_first_paint() {
+        let page = page_at("/12/solo").await;
+        let script = page.split("<script ").find(|tag| tag.starts_with("src=\"/assets/app.js")).unwrap();
+        assert!(script[..script.find('>').unwrap()].contains("blocking=\"render\""));
     }
 
     /// What a seed draws is tested in `draw`. This checks that the pages show it.
