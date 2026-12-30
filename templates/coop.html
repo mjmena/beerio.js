@@ -4,8 +4,10 @@
 {% block content %}
 <div class="wall">{% call missions_ui::wall(missions) %}</div>
 {% if !races.is_empty() %}
-<h2>And for this race</h2>
-<div class="wall">{% call missions_ui::wall(races) %}</div>
+<section data-secret>
+  <h2>And for this race</h2>
+  <div class="wall">{% call missions_ui::wall(races) %}</div>
+</section>
 <!-- app.js moves Grand Prix names here when they would push the race mission off screen -->
 <div id="rest" hidden>
   <h2>More Grand Prix missions</h2>
@@ -14,4 +16,4 @@
 {% endif %}
 {% endblock %}
 
-{% block action %}<button class="action" id="draw" type="button" data-first="Draw your mission">Draw again</button>{% endblock %}
+{% block action %}<button class="action" id="draw" type="button" data-next="/draw/coop" data-first="Draw your mission">Draw again</button>{% endblock %}

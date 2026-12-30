@@ -121,7 +121,7 @@ h2 { font: 700 15px/1.2 var(--text); padding: 18px var(--gutter) 4px; max-width:
 .coop .mission.drawn.open, .traitor .mission.drawn.open { background: var(--coop); color: #fff; }
 /* Not drawn yet: give nothing away, not even that a race mission comes along */
 .secret .mission.drawn.open { background: var(--peek); color: var(--on-bright); }
-.secret h2, .secret h2 ~ .wall { display: none; }
+.secret [data-secret] { display: none; }
 .mission.flash .name { background: var(--ink); color: var(--paper); }
 
 .body ul { padding-left: 1.1em; font-size: 16px; display: grid; gap: 4px; }

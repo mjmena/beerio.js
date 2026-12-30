@@ -23,87 +23,9 @@ addEventListener('pageshow', (e) => { if (e.persisted) syncTheme(); });
 
 // --- Missions ---
 
-// Keep every drawn mission above the button. The order of names means nothing to players, so
-// only as many as there is room for go above and between the drawn ones; the rest follow.
-function fitDrawn() {
-  const drawn = $$('.mission.drawn');
-  const action = $('.action');
-  if (!drawn.length || !action) return true;
-
-  const last = drawn.at(-1);
-  const lastWall = last.parentElement;
-  const rest = $('#rest');
-  const fits = () => last.getBoundingClientRect().bottom + scrollY <= action.getBoundingClientRect().top - 8;
-
-  // Clear out every name ahead of the last drawn mission, remembering where it stood.
-  const missions = $$('.mission');
-  const groups = [];
-  for (const m of missions.slice(0, missions.indexOf(last))) {
-    if (drawn.includes(m)) continue;
-    const wall = m.parentElement;
-    const before = drawn.find((d) => d.parentElement === wall && missions.indexOf(d) > missions.indexOf(m)) ?? null;
-    let group = groups.find((g) => g.wall === wall && g.before === before);
-    if (!group) {
-      group = { wall, before, overflow: wall === lastWall ? wall : rest.querySelector('.wall'), names: [] };
-      groups.push(group);
-    }
-    group.names.push(m);
-  }
-  for (const g of groups) g.overflow.append(...g.names);
-
-  // Still too tall with no names at all: tighten up, then fold away the longest rules.
-  if (!fits()) document.body.classList.add('tight');
-  const rules = (m) => m.querySelector('ul')?.offsetHeight ?? 0;
-  for (const m of [...drawn].sort((a, b) => rules(b) - rules(a))) {
-    if (fits()) break;
-    if (rules(m)) m.classList.add('folded');
-  }
-
-  // Hand names back, one per group in turn, while there is still room.
-  let open = groups;
-  while (open.length) {
-    open = open.filter((g) => {
-      const name = g.names.shift();
-      if (!name) return false;
-      const next = name.nextSibling;
-      g.wall.insertBefore(name, g.before);
-      if (fits()) return true;
-      g.overflow.insertBefore(name, next);
-      return false;
-    });
-  }
-  if (rest) rest.hidden = !rest.querySelector('.mission');
-  return fits();
-}
-
 function setOpen(mission, open) {
   mission.classList.toggle('open', open);
   mission.querySelector('.name')?.setAttribute('aria-expanded', open);
-}
-
-// Run a highlight over the options, then land on the drawn ones.
-function spin(options, hops) {
-  const drawn = options.filter((o) => o.matches('.drawn'));
-  drawn.forEach((o) => setOpen(o, false));
-  return new Promise((resolve) => {
-    const timer = setInterval(() => {
-      options.forEach((o) => o.classList.remove('flash'));
-      if (hops-- === 0) {
-        clearInterval(timer);
-        drawn.forEach((o) => setOpen(o, true));
-        resolve();
-        return;
-      }
-      drawn.forEach(() => options[Math.floor(Math.random() * options.length)].classList.add('flash'));
-    }, 65);
-  });
-}
-
-// Missions land together. The parts of a loadout land one after another, like a slot machine.
-async function animateDraw() {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const reels = $('.parts') ? $$('.parts').map((wall) => [...wall.children]) : [$$('.mission')];
-  await Promise.all(reels.map((options, i) => spin(options, 12 + i * 5)));
 }
 
 // Item checklists: tap to tick. Kept for this tab, so a reload mid Grand Prix loses nothing.
@@ -148,20 +70,26 @@ function startMissions() {
   });
 }
 
-// The first visit to each mode in a session keeps its draw secret until the player asks for it.
+// --- The draw: secret on a first visit, then the reveal ---
+
+// The first visit to each kind of draw in a session keeps it secret until the player asks for it.
 // That reveals the draw of this very link, so a shared link still shows everyone the same.
+//
+// The page states the rest. The button's data-next is the address of a fresh draw of the same
+// kind, and its data-first is what it says before the reveal. Whatever is drawn has the class
+// `drawn`, and anything else to hide until the reveal is marked data-secret.
 function startDraw(button) {
-  const mode = location.pathname.split('/')[2];
-  const drawnBefore = `drawn ${mode}`;
+  const { next, first } = button.dataset;
+  const revealedBefore = `revealed ${next}`;
   const again = button.textContent;
-  let state = sessionStorage.getItem(drawnBefore) ? 'shown' : 'secret';
+  let state = sessionStorage.getItem(revealedBefore) ? 'shown' : 'secret';
   const justDrew = sessionStorage.getItem('justDrew');
   sessionStorage.removeItem('justDrew');
 
   if (state === 'secret') {
     document.body.classList.add('secret');
     $$('.drawn').forEach((d) => setOpen(d, false));
-    button.textContent = button.dataset.first;
+    button.textContent = first;
   } else {
     fontsReady.then(() => {
       fitDrawn();
@@ -169,16 +97,22 @@ function startDraw(button) {
     });
   }
 
-  button.addEventListener('click', async () => {
+  button.addEventListener('click', () => {
+    if (state === 'secret') reveal();
     // An eager second tap must not skip past the reveal.
-    if (state === 'revealing') return;
-    if (state === 'shown') {
-      sessionStorage.setItem('justDrew', '1');
-      location.href = `/${Math.floor(Math.random() * 1e6)}/${mode}`;
-      return;
-    }
+    else if (state === 'shown') drawAgain();
+  });
+
+  function drawAgain() {
+    sessionStorage.setItem('justDrew', '1');
+    location.href = next;
+  }
+
+  // The order matters: names can only be fitted around cards that are open, visible and in
+  // their final font.
+  async function reveal() {
     state = 'revealing';
-    sessionStorage.setItem(drawnBefore, '1');
+    sessionStorage.setItem(revealedBefore, '1');
     await fontsReady;
     $$('.mission.open').forEach((m) => setOpen(m, false));
     $$('.drawn').forEach((d) => setOpen(d, true));
@@ -188,7 +122,85 @@ function startDraw(button) {
     await animateDraw();
     button.textContent = again;
     state = 'shown';
-  });
+  }
+
+  // Keep every drawn mission above the button. The order of names means nothing to players, so
+  // only as many as there is room for go above and between the drawn ones; the rest follow.
+  function fitDrawn() {
+    const drawn = $$('.mission.drawn');
+    const action = $('.action');
+    if (!drawn.length || !action) return true;
+
+    const last = drawn.at(-1);
+    const lastWall = last.parentElement;
+    const rest = $('#rest');
+    const fits = () => last.getBoundingClientRect().bottom + scrollY <= action.getBoundingClientRect().top - 8;
+
+    // Clear out every name ahead of the last drawn mission, remembering where it stood.
+    const missions = $$('.mission');
+    const groups = [];
+    for (const m of missions.slice(0, missions.indexOf(last))) {
+      if (drawn.includes(m)) continue;
+      const wall = m.parentElement;
+      const before = drawn.find((d) => d.parentElement === wall && missions.indexOf(d) > missions.indexOf(m)) ?? null;
+      let group = groups.find((g) => g.wall === wall && g.before === before);
+      if (!group) {
+        group = { wall, before, overflow: wall === lastWall ? wall : rest.querySelector('.wall'), names: [] };
+        groups.push(group);
+      }
+      group.names.push(m);
+    }
+    for (const g of groups) g.overflow.append(...g.names);
+
+    // Still too tall with no names at all: tighten up, then fold away the longest rules.
+    if (!fits()) document.body.classList.add('tight');
+    const rules = (m) => m.querySelector('ul')?.offsetHeight ?? 0;
+    for (const m of [...drawn].sort((a, b) => rules(b) - rules(a))) {
+      if (fits()) break;
+      if (rules(m)) m.classList.add('folded');
+    }
+
+    // Hand names back, one per group in turn, while there is still room.
+    let open = groups;
+    while (open.length) {
+      open = open.filter((g) => {
+        const name = g.names.shift();
+        if (!name) return false;
+        const next = name.nextSibling;
+        g.wall.insertBefore(name, g.before);
+        if (fits()) return true;
+        g.overflow.insertBefore(name, next);
+        return false;
+      });
+    }
+    if (rest) rest.hidden = !rest.querySelector('.mission');
+    return fits();
+  }
+
+  // Run a highlight over the options, then land on the drawn ones.
+  function spin(options, hops) {
+    const drawn = options.filter((o) => o.matches('.drawn'));
+    drawn.forEach((o) => setOpen(o, false));
+    return new Promise((resolve) => {
+      const timer = setInterval(() => {
+        options.forEach((o) => o.classList.remove('flash'));
+        if (hops-- === 0) {
+          clearInterval(timer);
+          drawn.forEach((o) => setOpen(o, true));
+          resolve();
+          return;
+        }
+        drawn.forEach(() => options[Math.floor(Math.random() * options.length)].classList.add('flash'));
+      }, 65);
+    });
+  }
+
+  // Missions land together. The parts of a loadout land one after another, like a slot machine.
+  async function animateDraw() {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const reels = $('.parts') ? $$('.parts').map((wall) => [...wall.children]) : [$$('.mission')];
+    await Promise.all(reels.map((options, i) => spin(options, 12 + i * 5)));
+  }
 }
 
 if ($('.mission')) startMissions();

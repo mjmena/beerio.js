@@ -29,6 +29,10 @@ _Avoid_: Room, game ID
 The missions or loadout that a seed picks, with any random extras they come with.
 _Avoid_: Roll, result, reroll
 
+**Reveal**:
+The moment a player first sees a draw that was kept secret on their first visit. Seeing one's role in Traitor Mode is not a reveal.
+_Avoid_: Unveil, unlock
+
 **Loadout**:
 A racer, kart, wheels and glider to play with.
 _Avoid_: Build, combo, setup
