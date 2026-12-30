@@ -96,7 +96,7 @@ fn roll_loadout(rng: &mut StdRng) -> Vec<Part> {
 struct Roll<'a> {
     mission: &'a Mission,
     card: Card,
-    /// The race mission among the card's extras.
+    /// The race mission among the card's extras, which is for the first race.
     race: Option<&'a Mission>,
 }
 
@@ -114,8 +114,18 @@ impl<'a> Roll<'a> {
 
 pub struct Coop {
     pub grand_prix: Vec<Card>,
-    /// Empty unless the Grand Prix mission brings a race mission.
-    pub races: Vec<Card>,
+    /// Only when the Grand Prix mission brings race missions.
+    pub race: Option<Race>,
+}
+
+/// One race of a Grand Prix, with a race mission of its own.
+pub struct Race {
+    /// Counted from 1.
+    pub number: usize,
+    /// How many races get a race mission.
+    pub of: usize,
+    /// Every race mission, with this race's lit.
+    pub missions: Vec<Card>,
 }
 
 /// Every mission, by the page section it is listed under.
@@ -146,17 +156,30 @@ impl Missions {
         self.wall(&self.0.missions, drawn, seed)
     }
 
-    /// Every co-op mission, with this seed's lit.
-    pub fn coop(&self, seed: &str) -> Coop {
+    /// Every co-op mission, with this seed's lit. A race past the last one is taken for the last.
+    pub fn coop(&self, seed: &str, race_number: usize) -> Coop {
         let drawn = self.draw_coop(seed);
         let mission = drawn.mission;
         let (card, race) = drawn.split();
-        let races = match race {
-            Some(race) => self.wall(&self.0.coop_race, vec![race], seed),
-            None => vec![],
-        };
+        let race = race.map(|first| {
+            let of = mission.races();
+            let number = race_number.clamp(1, of);
+            let drawn = if number == 1 { first } else { self.later_race(first.0, seed, number) };
+            Race { number, of, missions: self.wall(&self.0.coop_race, vec![drawn], seed) }
+        });
         let grand_prix = self.wall(&self.0.coop_granprix, vec![(mission, card)], seed);
-        Coop { grand_prix, races }
+        Coop { grand_prix, race }
+    }
+
+    /// The race mission for a race after the first. None comes up twice before all of them have.
+    fn later_race<'a>(&'a self, first: &'a Mission, seed: &str, number: usize) -> (&'a Mission, Card) {
+        let mut order: Vec<&Mission> =
+            self.0.coop_race.iter().filter(|mission| !std::ptr::eq(*mission, first)).collect();
+        order.shuffle(&mut seeded_rng(&format!("{seed} races")));
+        // The first race had the one that is missing, so that one comes up last.
+        let at = (number - 2) % self.0.coop_race.len();
+        let mission = order.get(at).copied().unwrap_or(first);
+        (mission, self.roll(mission, &mut seeded_rng(&format!("{seed} race {number}"))).card)
     }
 
     /// Only the missions a game of Traitor Mode is played with: the same ones as in co-op.
@@ -201,7 +224,7 @@ impl Missions {
                     let number = rng.gen_range(*min..=*max);
                     CardExtra::Number(text.replace("{}", &number.to_string()))
                 }
-                Extra::Random(Pick::RaceMission {}) => {
+                Extra::Random(Pick::RaceMission { .. }) => {
                     let race = self.0.coop_race.choose(rng).unwrap();
                     brought = Some(race);
                     CardExtra::Race(Box::new(self.roll(race, rng).card))
@@ -301,6 +324,11 @@ pub mod tests {
         cards.into_iter().filter(|card| card.lit).map(names).collect()
     }
 
+    /// The name of the mission for a race.
+    fn race(missions: &Missions, seed: &str, number: usize) -> String {
+        lit(&missions.coop(seed, number).race.unwrap().missions).concat().remove(0)
+    }
+
     fn extras(json: serde_json::Value) -> Vec<Extra> {
         serde_json::from_value(json).unwrap()
     }
@@ -321,9 +349,9 @@ pub mod tests {
         let missions = made_up();
         let kit = ["Kit", "Toad", "Sneeker", "Sponge", "Wario Wing"];
         assert_eq!(lit(&missions.solo("12")), [&kit[..], &["Lap", "Race 4"]]);
-        let coop = missions.coop("12");
-        assert_eq!(lit(&coop.grand_prix), [["Relay"]]);
-        assert_eq!(lit(&coop.races), [["Feet"]]);
+        assert_eq!(lit(&missions.coop("12", 1).grand_prix), [["Relay"]]);
+        let races: Vec<String> = (1..=4).map(|number| race(&missions, "12", number)).collect();
+        assert_eq!(races, ["Feet", "Hands", "Eyes", "Feet"]);
 
         let loadout: Vec<&str> =
             loadout_walls("12").iter().flatten().filter(|t| t.lit).map(|t| t.name).collect();
@@ -369,13 +397,41 @@ pub mod tests {
             let solo = missions.solo(&seed);
             assert_eq!(solo.len(), missions.0.missions.len());
             assert_eq!(lit(&solo).len(), 2);
-            let coop = missions.coop(&seed);
+            let coop = missions.coop(&seed, 1);
             assert_eq!(coop.grand_prix.len(), missions.0.coop_granprix.len());
             assert_eq!(lit(&coop.grand_prix).len(), 1);
-            if !coop.races.is_empty() {
-                assert_eq!(coop.races.len(), missions.0.coop_race.len());
-                assert_eq!(lit(&coop.races).len(), 1);
+            if let Some(race) = coop.race {
+                assert_eq!(race.missions.len(), missions.0.coop_race.len());
+                assert_eq!(lit(&race.missions).len(), 1);
             }
+        }
+    }
+
+    #[test]
+    fn every_race_has_another_mission_in_the_same_grand_prix() {
+        let missions = real();
+        let mut lengths = std::collections::BTreeSet::new();
+        for seed in 0..200 {
+            let seed = seed.to_string();
+            let first = missions.coop(&seed, 1);
+            let Some(Race { of, .. }) = first.race else { continue };
+            lengths.insert(of);
+            let mut seen = std::collections::BTreeSet::new();
+            for number in 1..=of {
+                let coop = missions.coop(&seed, number);
+                assert_eq!(lit(&coop.grand_prix), lit(&first.grand_prix));
+                assert_eq!(coop.race.unwrap().number, number);
+                assert!(seen.insert(race(&missions, &seed, number)), "{seed}: {seen:?}");
+            }
+        }
+        assert_eq!(Vec::from_iter(lengths), [2, 4]);
+    }
+
+    #[test]
+    fn a_race_that_does_not_exist_is_taken_for_the_nearest() {
+        let missions = made_up();
+        for (asked, number) in [(0, 1), (5, 4), (usize::MAX, 4)] {
+            assert_eq!(missions.coop("12", asked).race.unwrap().number, number);
         }
     }
 
@@ -384,10 +440,10 @@ pub mod tests {
         let missions = real();
         for seed in 0..200 {
             let seed = seed.to_string();
-            let coop = missions.coop(&seed);
+            let coop = missions.coop(&seed, 1);
             let traitor = missions.traitor(&seed);
             assert!(traitor.iter().all(|card| card.lit));
-            assert_eq!(lit(&traitor), lit(coop.grand_prix.iter().chain(&coop.races)));
+            assert_eq!(lit(&traitor), lit(coop.grand_prix.iter().chain(coop.race.iter().flat_map(|race| &race.missions))));
         }
     }
 
@@ -459,7 +515,9 @@ pub mod tests {
             race.extras = extras(serde_json::json!([{ "type": "random", "pick": "item" }]));
         }
         let missions = Missions::new(data).unwrap();
-        assert_eq!(lit(&missions.coop("12").races)[0].len(), 2);
+        for number in 1..=4 {
+            assert_eq!(lit(&missions.coop("12", number).race.unwrap().missions)[0].len(), 2);
+        }
         assert_eq!(missions.traitor("12")[1].extras.len(), 1);
         let sections = missions.everything("12");
         let relay = all(&sections).find(|card| card.name == "Relay").unwrap();

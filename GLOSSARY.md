@@ -17,14 +17,14 @@ A challenge to complete while playing Mario Kart. It is a solo mission, a Grand 
 _Avoid_: Task, quest
 
 **Grand Prix mission**:
-A co-op mission that lasts a whole Grand Prix. Some bring a race mission with them.
+A co-op mission that lasts a whole Grand Prix. Some bring race missions with them, a new one for each race.
 
 **Race mission**:
 A co-op mission that lasts a single race.
 _Avoid_: Nested mission, single, co-op single
 
 **Extra**:
-Something a mission comes with besides its rules: a random item, loadout or number, a race mission, or a checklist of items. A mission can have several, but only a Grand Prix mission can bring a race mission, and only one.
+Something a mission comes with besides its rules: a random item, loadout or number, race missions, or a checklist of items. A mission can have several, but only a Grand Prix mission can bring race missions.
 _Avoid_: Bonus, add-on
 
 **Seed**:

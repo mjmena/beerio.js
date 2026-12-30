@@ -188,7 +188,7 @@
         "You lose if you fail *more than half* of the single race challenges"
       ],
       "extras": [
-        { "type": "random", "pick": "race_mission" }
+        { "type": "random", "pick": "race_mission", "races": 2 }
       ]
     },
     {

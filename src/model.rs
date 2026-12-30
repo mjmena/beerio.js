@@ -30,7 +30,15 @@ pub enum Pick {
     Loadout {},
     /// From `min` up to and including `max`. It takes the place of `{}` in `text`.
     Number { min: u32, max: u32, text: String },
-    RaceMission {},
+    /// A new one for each of the first `races` races.
+    RaceMission {
+        #[serde(default = "races_in_a_grand_prix")]
+        races: usize,
+    },
+}
+
+fn races_in_a_grand_prix() -> usize {
+    4
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -64,6 +72,17 @@ impl MissionsData {
 }
 
 impl Mission {
+    /// How many races it brings a race mission for.
+    pub fn races(&self) -> usize {
+        self.extras
+            .iter()
+            .find_map(|extra| match extra {
+                Extra::Random(Pick::RaceMission { races }) => Some(*races),
+                _ => None,
+            })
+            .unwrap_or(0)
+    }
+
     fn check(&self, races_allowed: usize) -> Result<(), String> {
         for extra in &self.extras {
             match extra {
@@ -77,10 +96,15 @@ impl Mission {
                         return Err(format!("text {text:?} needs one {{}} for the number"));
                     }
                 }
-                Extra::Random(Pick::Item { from: None } | Pick::Loadout {} | Pick::RaceMission {}) => {}
+                Extra::Random(Pick::RaceMission { races: 0 }) => {
+                    return Err("races must be at least 1".to_string());
+                }
+                Extra::Random(
+                    Pick::Item { from: None } | Pick::Loadout {} | Pick::RaceMission { .. },
+                ) => {}
             }
         }
-        let is_race = |extra: &&Extra| matches!(extra, Extra::Random(Pick::RaceMission {}));
+        let is_race = |extra: &&Extra| matches!(extra, Extra::Random(Pick::RaceMission { .. }));
         if self.extras.iter().filter(is_race).count() > races_allowed {
             return Err("only a Grand Prix mission can bring a race mission, and only one".to_string());
         }
@@ -182,6 +206,11 @@ mod tests {
             ("missions", json!([race]), "race mission"),
             ("coop_race", json!([race]), "race mission"),
             ("coop_granprix", json!([race, race]), "only one"),
+            (
+                "coop_granprix",
+                json!([{ "type": "random", "pick": "race_mission", "races": 0 }]),
+                "at least 1",
+            ),
         ] {
             let error = load(|data| data[list][0]["extras"] = extras.clone()).expect_err(reason);
             assert!(error.contains(reason), "{error}");

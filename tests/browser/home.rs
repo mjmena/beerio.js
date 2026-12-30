@@ -32,9 +32,9 @@ async fn choosing_a_mode_draws_at_once_and_can_be_carried_on_with() {
         browser.goto(&server.url("/")).await.unwrap();
         assert_eq!(offer(&browser).await, "");
         tap(&browser, ".coop-mode").await;
-        wait_until(&browser, "return document.querySelectorAll('.drawn.open').length === 2").await;
+        wait_until(&browser, "return document.querySelectorAll('.drawn.open').length === 1").await;
         let drawn = page(&browser).await;
-        assert_eq!(drawn.1, "Draw again");
+        assert_eq!(drawn.1, "Next race");
 
         tap(&browser, ".modes [aria-label=Home]").await;
         let offer = offer(&browser).await;

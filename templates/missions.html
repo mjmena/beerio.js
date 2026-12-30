@@ -23,6 +23,11 @@
 {# A wall of mission names. Drawn ones are open and in colour; any other opens on tap. #}
 {% macro wall(missions) %}
 {% for m in missions.iter() %}
+{% call card(m) %}
+{% endfor %}
+{% endmacro %}
+
+{% macro card(m) %}
 <article class="mission{% if m.lit %} open drawn{% endif %}">
   <button class="name" type="button" aria-expanded="{{ m.lit }}">{{ m.name }}</button>
   <div class="body">
@@ -33,5 +38,4 @@
     {% endif %}{% endfor %}
   </div>
 </article>
-{% endfor %}
 {% endmacro %}

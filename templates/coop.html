@@ -2,18 +2,38 @@
 {% import "missions.html" as missions_ui %}
 
 {% block content %}
+{% match race %}
+{% when None %}
 <div class="wall">{% call missions_ui::wall(missions) %}</div>
-{% if !races.is_empty() %}
+{% when Some with (race) %}
+{# Before the reveal, this page looks like any other co-op draw. #}
+<div class="wall" data-until-reveal>{% call missions_ui::wall(missions) %}</div>
 <section data-secret>
-  <h2>And for this race</h2>
-  <div class="wall">{% call missions_ui::wall(races) %}</div>
+  {% for m in missions.iter() %}{% if m.lit %}
+  <details class="strip">
+    <summary><b>{{ m.name }}</b><small>Grand Prix rules</small></summary>
+    <div class="body">
+      {% call missions_ui::body(m) %}
+      <a href="/draw/coop" data-draw="/draw/coop">Draw a new Grand Prix mission</a>
+    </div>
+  </details>
+  {% endif %}{% endfor %}
+  <h1 class="race-number">Race {{ race.number }} <small>of {{ race.of }}</small></h1>
+  <div class="wall">{% for m in race.missions.iter() %}{% if m.lit %}{% call missions_ui::card(m) %}{% endif %}{% endfor %}</div>
+  <div class="wall">{% for m in race.missions.iter() %}{% if !m.lit %}{% call missions_ui::card(m) %}{% endif %}{% endfor %}</div>
 </section>
-<!-- app.js moves Grand Prix names here when they would push the race mission off screen -->
-<div id="rest" hidden>
-  <h2>More Grand Prix missions</h2>
-  <div class="wall"></div>
-</div>
-{% endif %}
+{% endmatch %}
 {% endblock %}
 
-{% block action %}<button class="action" id="draw" type="button" data-next="/draw/coop" data-first="Draw your mission">Draw again</button>{% endblock %}
+{% block action %}
+{% match race %}
+{% when Some with (race) %}
+{% if race.number < race.of %}
+<button class="action" id="draw" type="button" data-draw="/draw/coop" data-next="?race={{ race.number + 1 }}" data-first="Draw your mission">Next race</button>
+{% else %}
+<button class="action" id="draw" type="button" data-draw="/draw/coop" data-first="Draw your mission">New Grand Prix</button>
+{% endif %}
+{% when None %}
+<button class="action" id="draw" type="button" data-draw="/draw/coop" data-first="Draw your mission">Draw again</button>
+{% endmatch %}
+{% endblock %}
