@@ -18,7 +18,7 @@ fn missions() -> Value {
             "name": "Relay",
             "description": "",
             "details": vec![rule; 12],
-            "needs_race_mission": true,
+            "extras": [{ "type": "random", "pick": "race_mission" }],
         }],
         "coop_race": [
             { "name": "Hands", "description": "" },
