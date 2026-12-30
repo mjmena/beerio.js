@@ -34,10 +34,6 @@ impl LobbyCode {
     fn random() -> Self {
         Self(random_text(CODE_LENGTH).to_uppercase())
     }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
 }
 
 impl fmt::Display for LobbyCode {
@@ -839,14 +835,14 @@ mod tests {
     #[test]
     fn a_code_is_four_letters_or_digits_in_any_case() {
         for typed in ["ab1c", "AB1C", "aB1c"] {
-            assert_eq!(typed.parse::<LobbyCode>().unwrap().as_str(), "AB1C");
+            assert_eq!(typed.parse::<LobbyCode>().unwrap().to_string(), "AB1C");
         }
         for typed in ["", "abc", "abcde", "ab c", "ab/c", "\u{e9}ab", "a\r\nb"] {
             assert_eq!(typed.parse::<LobbyCode>(), Err(LobbyError::NoSuchLobby), "{typed:?}");
         }
         for _ in 0..100 {
             let code = LobbyCode::random();
-            assert_eq!(code.as_str().parse(), Ok(code));
+            assert_eq!(code.to_string().parse(), Ok(code));
         }
     }
 
