@@ -43,6 +43,10 @@ _Avoid_: Build, combo, setup
 A group of players gathered for one game of Traitor Mode. Its list of players is fixed once the game starts.
 _Avoid_: Room, game room
 
+**Gathering**:
+Describes a lobby whose game has not started. Players can still join, leave or be kicked.
+_Avoid_: Waiting, open, pending
+
 **Lobby code**:
 The four characters that identify a lobby and are shared to invite people.
 _Avoid_: Room ID, room code, share code

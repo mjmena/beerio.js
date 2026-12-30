@@ -208,17 +208,18 @@ if ($('#draw')) startDraw($('#draw'));
 
 // --- Traitor lobby ---
 
-const live = $('#live');
-if (live) {
+// The browser's half of src/lobby_page.rs, which sends the events and explains them.
+function followLobby(live) {
   let events;
   const connect = () => {
+    events?.close();
     events = new EventSource(live.dataset.src);
     events.addEventListener('lobby', (e) => { live.innerHTML = e.data; });
-    // The game started, the lobby is gone, or this player joined or was kicked: a different
-    // page applies now. Not location.reload(), which would send a submitted name again.
-    events.addEventListener('reload', () => {
+    // The game started, the lobby is gone, or this player joined or was kicked. Not
+    // location.reload(), which would send a submitted name again.
+    events.addEventListener('reload', (e) => {
       events.close();
-      location.replace($('#copy').dataset.path);
+      location.replace(e.data);
     });
     // Browsers reconnect after a dropped connection, but give up on an error status, such as
     // the proxy's 502 while the server restarts.
@@ -229,10 +230,12 @@ if (live) {
   connect();
 
   // Browsers may keep a page for the back button with its live connection still open.
-  // Close it on the way out, and start afresh on return.
+  // Close it on the way out. On return, the first event brings the page up to date.
   addEventListener('pagehide', () => events.close());
-  addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
+  addEventListener('pageshow', (e) => { if (e.persisted) connect(); });
 }
+
+if ($('#live')) followLobby($('#live'));
 
 const copy = $('#copy');
 if (copy) {
