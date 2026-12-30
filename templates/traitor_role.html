@@ -15,11 +15,11 @@
 <div class="race-head">
   <h2 class="race-number">Race {{ race.number }} <small>of {{ race.of }}</small></h2>
   {# app.js sends it. The next race then arrives live. #}
-  {% if is_owner && race.number < race.of %}<form id="next-race" action="/traitor/{{ code }}/race/{{ race.number + 1 }}" method="post"><button type="submit">Next race</button></form>{% endif %}
+  {% if is_owner && race.number < race.of %}<form id="next-race" action="{{ address.race_after(race.number) }}" method="post"><button type="submit">Next race</button></form>{% endif %}
 </div>
 <div class="wall">{% call missions_ui::drawn(race.missions) %}</div>
 {# Shows nothing: it follows the race that the owner has moved everyone on to. #}
-<div id="live" data-src="/traitor/{{ code }}/live?race={{ lobby_race }}" hidden></div>
+<div id="live" data-src="{{ address.live_at_race(lobby_race) }}" hidden></div>
 {% endmatch %}
 {% endblock %}
 

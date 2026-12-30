@@ -12,12 +12,12 @@ use axum::response::{
     IntoResponse, Response,
 };
 use futures::{future::ready, stream, StreamExt};
-use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use serde::Deserialize;
 use std::convert::Infallible;
 
 use crate::lobby::{Connection, Gathering, LobbyError, LobbyView, PlayerView};
 use crate::shell::{page, Shell, Tab};
+use crate::visit::LobbyAddress;
 
 /// A name the player typed that was not accepted, and why.
 pub struct RejectedName {
@@ -50,7 +50,7 @@ struct LobbyTemplate {
 #[derive(Template)]
 #[template(path = "partials/lobby_live.html")]
 struct LiveTemplate {
-    code: String,
+    address: LobbyAddress,
     has_joined: bool,
     is_owner: bool,
     players: Vec<PlayerView>,
@@ -58,9 +58,9 @@ struct LiveTemplate {
 }
 
 impl LiveTemplate {
-    fn new(code: String, lobby: Gathering) -> Self {
+    fn new(address: LobbyAddress, lobby: Gathering) -> Self {
         Self {
-            code,
+            address,
             has_joined: lobby.your_name.is_some(),
             is_owner: lobby.you_are_owner,
             players: lobby.players,
@@ -70,32 +70,33 @@ impl LiveTemplate {
 }
 
 /// The whole page. A `rejected` name is shown again in the form, with the reason.
-pub fn show(code: String, lobby: Gathering, rejected: Option<RejectedName>) -> Response {
+pub fn show(address: LobbyAddress, lobby: Gathering, rejected: Option<RejectedName>) -> Response {
+    let kicked = || lobby.you_were_kicked.then(|| "The owner removed you. You can join again.".to_string());
     let (name, notice) = match rejected {
-        Some(rejected) => (rejected.name, Some(rejected.reason.to_string())),
-        None => {
-            let kicked = "The owner removed you. You can join again.";
-            let notice = lobby.you_were_kicked.then(|| kicked.to_string());
-            (lobby.your_name.clone().unwrap_or_default(), notice)
+        Some(RejectedName { name, reason }) => {
+            // Says more than that they are not in the lobby.
+            let kicked = if reason == LobbyError::NotAPlayer { kicked() } else { None };
+            (name, kicked.or_else(|| Some(reason.to_string())))
         }
+        None => (lobby.your_name.clone().unwrap_or_default(), kicked()),
     };
     page(LobbyTemplate {
         shell: Shell::new(Tab::Traitor),
         name,
         notice,
-        live: LiveTemplate::new(code, lobby),
+        live: LiveTemplate::new(address, lobby),
     })
 }
 
 /// The live updates of a page. Without a `connection` the lobby is gone, and the page is sent
 /// to the lobby's address to say so, unless it shows a role.
-pub fn follow(code: String, page: DrawnFor, connection: Option<Connection>) -> Response {
+pub fn follow(address: LobbyAddress, page: DrawnFor, connection: Option<Connection>) -> Response {
     let Some(connection) = connection else {
         // Not an error status: browsers give up on one without telling the page why.
         let event = match page.race {
             // Browsers ignore events without data.
             Some(_) => Event::default().event("gone").data("gone"),
-            None => reload(&code),
+            None => reload(&address),
         };
         let events = stream::iter([Ok::<_, Infallible>(event)]);
         return Sse::new(events).into_response();
@@ -103,37 +104,35 @@ pub fn follow(code: String, page: DrawnFor, connection: Option<Connection>) -> R
     let views = stream::unfold(connection, |mut connection| async {
         Some((connection.next().await?, connection))
     });
-    let events = views.filter_map(move |view| ready(update(&code, page, view).map(Ok::<_, Infallible>)));
+    let events = views.filter_map(move |view| ready(update(&address, page, view).map(Ok::<_, Infallible>)));
     let sse = Sse::new(events).keep_alive(KeepAlive::default());
     // Tells nginx to pass each change on at once.
     ([("x-accel-buffering", "no")], sse).into_response()
 }
 
 /// Nothing when the page is still right.
-fn update(code: &str, page: DrawnFor, view: LobbyView) -> Option<Event> {
+fn update(address: &LobbyAddress, page: DrawnFor, view: LobbyView) -> Option<Event> {
     match view {
         LobbyView::Playing { race, .. } if page.race == Some(race) => None,
         LobbyView::Gathering(lobby)
             if page.race.is_none() && lobby.your_name.is_some() == page.joined =>
         {
-            let live = LiveTemplate::new(code.to_string(), lobby);
+            let live = LiveTemplate::new(address.clone(), lobby);
             Some(Event::default().event("lobby").data(live.render().unwrap()))
         }
-        _ => Some(reload(code)),
+        _ => Some(reload(address)),
     }
 }
 
 /// Sends the page to the lobby's own address, which shows whatever now applies.
-fn reload(code: &str) -> Event {
-    // The code may be anything someone typed in the address bar.
-    let code = utf8_percent_encode(code, NON_ALPHANUMERIC);
-    Event::default().event("reload").data(format!("/traitor/{code}"))
+fn reload(address: &LobbyAddress) -> Event {
+    Event::default().event("reload").data(address.to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lobby::{Lobbies, PlayerId};
+    use crate::lobby::{Lobbies, LobbyCode, PlayerId};
 
     const JOINED: DrawnFor = DrawnFor { joined: true, race: None };
     const NOT_JOINED: DrawnFor = DrawnFor { joined: false, race: None };
@@ -144,9 +143,14 @@ mod tests {
         String::from_utf8(chunks.next().await.unwrap().unwrap().to_vec()).unwrap()
     }
 
-    async fn followed(lobbies: &Lobbies, code: &str, id: Option<&PlayerId>, page: DrawnFor) -> String {
+    async fn followed(
+        lobbies: &Lobbies,
+        code: &LobbyCode,
+        id: Option<&PlayerId>,
+        page: DrawnFor,
+    ) -> String {
         let connection = lobbies.connect(code, id).unwrap();
-        first_event(follow(code.to_string(), page, Some(connection))).await
+        first_event(follow(LobbyAddress { code: code.clone() }, page, Some(connection))).await
     }
 
     #[tokio::test]
@@ -176,7 +180,7 @@ mod tests {
         for name in ["Bob", "Cat"] {
             lobbies.join(&code, None, name).unwrap();
         }
-        lobbies.start(&code, &ann).unwrap();
+        lobbies.start(&code, Some(&ann)).unwrap();
         let reload = format!("event: reload\ndata: /traitor/{code}\n\n");
         assert_eq!(followed(&lobbies, &code, Some(&ann), JOINED).await, reload);
         assert_eq!(followed(&lobbies, &code, None, NOT_JOINED).await, reload);
@@ -189,14 +193,14 @@ mod tests {
         for name in ["Bob", "Cat"] {
             lobbies.join(&code, None, name).unwrap();
         }
-        lobbies.start(&code, &ann).unwrap();
+        lobbies.start(&code, Some(&ann)).unwrap();
         let on = |race| DrawnFor { joined: false, race: Some(race) };
         let reload = format!("event: reload\ndata: /traitor/{code}\n\n");
 
         let connection = lobbies.connect(&code, Some(&ann)).unwrap();
-        let mut events = Box::pin(first_event(follow(code.clone(), on(1), Some(connection))));
+        let mut events = Box::pin(first_event(follow(LobbyAddress { code: code.clone() }, on(1), Some(connection))));
         assert!(futures::poll!(&mut events).is_pending());
-        lobbies.go_to_race(&code, &ann, 2).unwrap();
+        lobbies.go_to_race(&code, Some(&ann), 2).unwrap();
         assert_eq!(events.await, reload);
         // A phone that slept through the change catches up.
         assert_eq!(followed(&lobbies, &code, Some(&ann), on(1)).await, reload);
@@ -204,17 +208,16 @@ mod tests {
 
     #[tokio::test]
     async fn a_role_page_stays_when_the_lobby_is_gone() {
+        let address = LobbyAddress { code: "GONE".parse().unwrap() };
         let page = DrawnFor { joined: false, race: Some(2) };
-        let event = first_event(follow("GONE".to_string(), page, None)).await;
+        let event = first_event(follow(address, page, None)).await;
         assert_eq!(event, "event: gone\ndata: gone\n\n");
     }
 
     #[tokio::test]
     async fn a_page_whose_lobby_is_gone_is_sent_to_its_address() {
-        // An event cannot hold a line break, which the address must not bring in.
-        for (code, address) in [("GONE", "/traitor/GONE"), ("A\r\nB", "/traitor/A%0D%0AB")] {
-            let event = first_event(follow(code.to_string(), JOINED, None)).await;
-            assert_eq!(event, format!("event: reload\ndata: {address}\n\n"));
-        }
+        let address = LobbyAddress { code: "GONE".parse().unwrap() };
+        let event = first_event(follow(address, JOINED, None)).await;
+        assert_eq!(event, "event: reload\ndata: /traitor/GONE\n\n");
     }
 }

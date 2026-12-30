@@ -34,7 +34,7 @@ pub fn build(missions: Missions) -> Router {
         .with_state(AppState::new(missions))
 }
 
-pub fn encode(text: &str) -> String {
+fn encode(text: &str) -> String {
     utf8_percent_encode(text, NON_ALPHANUMERIC).to_string()
 }
 
@@ -243,12 +243,17 @@ pub mod tests {
 
     #[tokio::test]
     async fn a_lobby_code_may_be_typed_carelessly() {
-        for (query, lobby) in [("ab1c", "AB1C"), ("+aB1c+", "AB1C"), ("a%2Fb", "A%2FB")] {
+        for (query, lobby) in [("ab1c", "AB1C"), ("+aB1c+", "AB1C")] {
             let response = get(&format!("/traitor?code={query}")).await;
             assert!(response.status().is_redirection());
             assert_eq!(response.headers()[LOCATION], format!("/traitor/{lobby}"));
         }
         assert_eq!(get("/traitor?code=+").await.headers()[LOCATION], "/traitor/create");
+        for query in ["a%2Fb", "hello!"] {
+            let response = get(&format!("/traitor?code={query}")).await;
+            assert_eq!(response.status(), StatusCode::NOT_FOUND, "{query}");
+            assert!(body(response).await.contains("Lobby not found"), "{query}");
+        }
     }
 
     #[tokio::test]

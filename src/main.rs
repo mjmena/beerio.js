@@ -6,6 +6,7 @@ mod model;
 mod shell;
 mod state;
 mod traitor;
+mod visit;
 
 const DEFAULT_PORT: u16 = 3000;
 

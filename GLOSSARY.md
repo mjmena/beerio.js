@@ -57,6 +57,10 @@ _Avoid_: Waiting, open, pending
 The four characters that identify a lobby and are shared to invite people.
 _Avoid_: Room ID, room code, share code
 
+**Visitor**:
+Anyone who opens a lobby's link, whether or not they have joined it. A visitor who joins becomes a player.
+_Avoid_: Viewer, guest, stranger
+
 **Player**:
 A person who has joined a lobby. Their name is a label, unique within the lobby, and not their identity.
 _Avoid_: User, member
