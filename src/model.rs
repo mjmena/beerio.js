@@ -1,30 +1,106 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Mission {
     pub name: String,
     pub description: String,
     #[serde(default)]
     pub details: Vec<String>,
+    /// Rolled and shown in this order.
     #[serde(default)]
-    pub needs_random_loadout: bool,
-    #[serde(default)]
-    pub needs_random_item: bool,
-    #[serde(default)]
-    pub needs_random_number: Option<u32>,
-    #[serde(default)]
-    pub needs_race_mission: bool,
-    #[serde(default)]
-    pub all_items: bool,
-    #[serde(default)]
-    pub needs_gacha_item_checklist: bool,
+    pub extras: Vec<Extra>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Extra {
+    /// Picked by the seed.
+    Random(Pick),
+    /// Items to tick off as they are used or found.
+    Checklist { items: Vec<String> },
+}
+
+// The empty braces matter: serde lets unknown keys through on variants without fields.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "pick", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Pick {
+    /// One of the items in `from`, or of all items without it.
+    Item { from: Option<Vec<String>> },
+    Loadout {},
+    /// From `min` up to and including `max`. It takes the place of `{}` in `text`.
+    Number { min: u32, max: u32, text: String },
+    RaceMission {},
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct MissionsData {
     pub missions: Vec<Mission>,
     pub coop_granprix: Vec<Mission>,
     pub coop_race: Vec<Mission>,
+}
+
+impl MissionsData {
+    /// Finds mistakes that would otherwise only show once someone draws the mission.
+    pub fn check(&self) -> Result<(), String> {
+        if self.missions.len() < 2 {
+            return Err("missions needs at least two missions".to_string());
+        }
+        for (key, list) in [("coop_granprix", &self.coop_granprix), ("coop_race", &self.coop_race)] {
+            if list.is_empty() {
+                return Err(format!("{key} needs at least one mission"));
+            }
+        }
+        for (list, races_allowed) in
+            [(&self.missions, 0), (&self.coop_granprix, 1), (&self.coop_race, 0)]
+        {
+            for mission in list {
+                mission.check(races_allowed).map_err(|e| format!("{}: {e}", mission.name))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Mission {
+    fn check(&self, races_allowed: usize) -> Result<(), String> {
+        for extra in &self.extras {
+            match extra {
+                Extra::Checklist { items } => check_items(items)?,
+                Extra::Random(Pick::Item { from: Some(items) }) => check_items(items)?,
+                Extra::Random(Pick::Number { min, max, text }) => {
+                    if min > max {
+                        return Err(format!("min {min} is above max {max}"));
+                    }
+                    if text.matches("{}").count() != 1 {
+                        return Err(format!("text {text:?} needs one {{}} for the number"));
+                    }
+                }
+                Extra::Random(Pick::Item { from: None } | Pick::Loadout {} | Pick::RaceMission {}) => {}
+            }
+        }
+        let is_race = |extra: &&Extra| matches!(extra, Extra::Random(Pick::RaceMission {}));
+        if self.extras.iter().filter(is_race).count() > races_allowed {
+            return Err("only a Grand Prix mission can bring a race mission, and only one".to_string());
+        }
+        Ok(())
+    }
+}
+
+fn check_items(items: &[String]) -> Result<(), String> {
+    if items.is_empty() {
+        return Err("a list of items is empty".to_string());
+    }
+    for (i, item) in items.iter().enumerate() {
+        if !ITEMS.contains(&item.as_str()) {
+            return Err(format!("there is no item {item:?}"));
+        }
+        if items[..i].contains(item) {
+            return Err(format!("{item:?} is listed twice"));
+        }
+    }
+    Ok(())
 }
 
 // Constants for Random Generation
@@ -33,10 +109,6 @@ pub const ITEMS: &[&str] = &[
     "red_shell", "triple_red_shells", "mushroom", "triple_mushrooms", "golden_mushroom",
     "super_star", "lightning", "bob-omb", "boo", "fire_flower", "boomerang_flower",
     "piranha_plant", "bullet_bill", "spiny_shell", "super_horn", "blooper", "crazy_eight",
-];
-
-pub const GACHA_ITEMS: &[&str] = &[
-    "bob-omb", "super_horn", "boomerang_flower", "fire_flower", "piranha_plant", "boo", "crazy_eight",
 ];
 
 pub const KARTS: &[&str] = &[
@@ -70,3 +142,59 @@ pub const CHARACTERS: &[&str] = &[
     "Wendy", "Wiggler", "Yoshi", "Bowser", "Donkey Kong", "Dry Bowser", "Funky Kong",
     "King Boo", "Metal Mario", "Petey Piranha", "Pink Gold Peach", "Wario", "Waluigi",
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{json, Value};
+
+    fn load(edit: impl FnOnce(&mut Value)) -> Result<(), String> {
+        let mission = json!({ "name": "Any", "description": "" });
+        let mut data = json!({
+            "missions": [mission, mission],
+            "coop_granprix": [mission],
+            "coop_race": [mission],
+        });
+        edit(&mut data);
+        serde_json::from_value::<MissionsData>(data).map_err(|e| e.to_string())?.check()
+    }
+
+    #[test]
+    fn mistakes_are_refused_with_a_reason() {
+        assert_eq!(load(|_| ()), Ok(()));
+        let race = json!({ "type": "random", "pick": "race_mission" });
+        assert_eq!(load(|data| data["coop_granprix"][0]["extras"] = json!([race])), Ok(()));
+
+        let number = |min: u32, max: u32, text: &str| {
+            json!([{ "type": "random", "pick": "number", "min": min, "max": max, "text": text }])
+        };
+        for (list, extras, reason) in [
+            ("missions", json!([{ "type": "surprise" }]), "surprise"),
+            ("missions", json!([{ "type": "random", "pick": "kart" }]), "kart"),
+            ("missions", json!([{ "type": "random", "pick": "loadout", "form": 1 }]), "form"),
+            ("missions", json!([{ "type": "random", "pick": "item", "form": ["boo"] }]), "form"),
+            ("missions", json!([{ "type": "random", "pick": "item", "from": [] }]), "empty"),
+            ("missions", json!([{ "type": "random", "pick": "item", "from": ["bo"] }]), "\"bo\""),
+            ("missions", json!([{ "type": "checklist", "items": ["boo", "boo"] }]), "twice"),
+            ("missions", json!([{ "type": "checklist", "items": ["boo"], "form": 1 }]), "form"),
+            ("missions", number(5, 4, "Race {}"), "above"),
+            ("missions", number(1, 4, "Race"), "{}"),
+            ("missions", json!([race]), "race mission"),
+            ("coop_race", json!([race]), "race mission"),
+            ("coop_granprix", json!([race, race]), "only one"),
+        ] {
+            let error = load(|data| data[list][0]["extras"] = extras.clone()).expect_err(reason);
+            assert!(error.contains(reason), "{error}");
+        }
+
+        for (list, few) in [
+            ("missions", json!([{ "name": "Alone", "description": "" }])),
+            ("coop_granprix", json!([])),
+            ("coop_race", json!([])),
+        ] {
+            assert!(load(|data| data[list] = few).unwrap_err().contains(list));
+        }
+        let old = load(|data| data["missions"][0]["needs_random_item"] = json!(true));
+        assert!(old.unwrap_err().contains("needs_random_item"));
+    }
+}

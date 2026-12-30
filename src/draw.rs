@@ -4,7 +4,7 @@
 //! People share links with seeds in them. The order of the rolls is part of what a seed means,
 //! so changing it changes what those links show.
 
-use crate::model::{self, Mission, MissionsData};
+use crate::model::{self, Extra, Mission, MissionsData, Pick};
 use rand::rngs::StdRng;
 use rand::seq::SliceRandom;
 use rand::{Rng, SeedableRng};
@@ -21,15 +21,18 @@ pub struct Card {
     /// Escaped HTML, safe to render as is. `*word*` in missions.json becomes `<em>`.
     pub description: String,
     pub details: Vec<String>,
-    pub item: Option<Part>,
-    pub loadout: Vec<Part>,
-    pub number: Option<u32>,
-    /// Items to tick off as they are used or found.
-    pub checklist: Vec<Part>,
-    /// The race mission that a Grand Prix mission brings.
-    pub race: Option<Box<Card>>,
+    pub extras: Vec<CardExtra>,
     /// Drawn for this seed: shown open and in colour.
     pub lit: bool,
+}
+
+/// An extra with its random part settled.
+pub enum CardExtra {
+    Item(Part),
+    Loadout(Vec<Part>),
+    Number(String),
+    Checklist(Vec<Part>),
+    Race(Box<Card>),
 }
 
 pub struct Thumb {
@@ -72,10 +75,6 @@ fn item_part(item: &str) -> Part {
     Part { name: item.replace('_', " "), img: format!("/assets/items/{item}.png") }
 }
 
-fn checklist(items: &[&str]) -> Vec<Part> {
-    items.iter().map(|item| item_part(item)).collect()
-}
-
 const PARTS: [(&str, &[&str]); 4] = [
     ("characters", model::CHARACTERS),
     ("karts", model::KARTS),
@@ -93,46 +92,23 @@ fn roll_loadout(rng: &mut StdRng) -> Vec<Part> {
         .collect()
 }
 
-impl Card {
-    /// A mission without its random extras.
-    fn plain(mission: &Mission) -> Self {
-        Card {
-            name: mission.name.clone(),
-            description: emphasize(&mission.description),
-            details: mission.details.iter().map(|d| emphasize(d)).collect(),
-            item: None,
-            loadout: vec![],
-            number: None,
-            checklist: if mission.all_items {
-                checklist(model::ITEMS)
-            } else if mission.needs_gacha_item_checklist {
-                checklist(model::GACHA_ITEMS)
-            } else {
-                vec![]
-            },
-            race: None,
-            lit: false,
-        }
-    }
-
-    fn lit(self) -> Self {
-        Card { lit: true, ..self }
-    }
-}
-
 /// A mission with its extras rolled.
 struct Roll<'a> {
     mission: &'a Mission,
     card: Card,
-    /// The race mission that a Grand Prix mission brings.
+    /// The race mission among the card's extras.
     race: Option<&'a Mission>,
 }
 
-impl Roll<'_> {
-    /// One card, with any race mission inside it.
-    fn into_card(self) -> Card {
-        let race = self.race.map(|race| Box::new(Card::plain(race).lit()));
-        Card { race, ..self.card }
+impl<'a> Roll<'a> {
+    /// Takes the race mission out of the card, for pages that show it on its own.
+    fn split(mut self) -> (Card, Option<(&'a Mission, Card)>) {
+        let at = self.card.extras.iter().position(|extra| matches!(extra, CardExtra::Race(_)));
+        let race = match at.map(|at| self.card.extras.remove(at)) {
+            Some(CardExtra::Race(card)) => self.race.map(|mission| (mission, *card)),
+            _ => None,
+        };
+        (self.card, race)
     }
 }
 
@@ -149,8 +125,10 @@ pub type Sections = Vec<(&'static str, Vec<Card>)>;
 pub struct Missions(MissionsData);
 
 impl Missions {
-    pub fn new(data: MissionsData) -> Self {
-        Self(data)
+    /// Fails with what is wrong when a mission could not be drawn or shown.
+    pub fn new(data: MissionsData) -> Result<Self, String> {
+        data.check()?;
+        Ok(Self(data))
     }
 
     /// Every solo mission, with this seed's two lit.
@@ -159,7 +137,7 @@ impl Missions {
         let chosen: Vec<&Mission> = self.0.missions.choose_multiple(&mut rng, 2).collect();
         let drawn = chosen
             .into_iter()
-            .map(|mission| (mission, self.roll(mission, &mut rng).into_card()))
+            .map(|mission| (mission, self.roll(mission, &mut rng).card))
             .collect();
         self.wall(&self.0.missions, drawn, seed)
     }
@@ -167,21 +145,20 @@ impl Missions {
     /// Every co-op mission, with this seed's lit.
     pub fn coop(&self, seed: &str) -> Coop {
         let drawn = self.draw_coop(seed);
-        let races = match drawn.race {
-            Some(race) => {
-                self.wall(&self.0.coop_race, vec![(race, Card::plain(race).lit())], seed)
-            }
+        let mission = drawn.mission;
+        let (card, race) = drawn.split();
+        let races = match race {
+            Some(race) => self.wall(&self.0.coop_race, vec![race], seed),
             None => vec![],
         };
-        let grand_prix = self.wall(&self.0.coop_granprix, vec![(drawn.mission, drawn.card)], seed);
+        let grand_prix = self.wall(&self.0.coop_granprix, vec![(mission, card)], seed);
         Coop { grand_prix, races }
     }
 
     /// Only the missions a game of Traitor Mode is played with: the same ones as in co-op.
     pub fn traitor(&self, seed: &str) -> Vec<Card> {
-        let drawn = self.draw_coop(seed);
-        let race = drawn.race.map(|race| Card::plain(race).lit());
-        std::iter::once(drawn.card).chain(race).collect()
+        let (card, race) = self.draw_coop(seed).split();
+        std::iter::once(card).chain(race.map(|(_, card)| card)).collect()
     }
 
     /// Every mission in the game, none of them lit.
@@ -202,16 +179,39 @@ impl Missions {
 
     /// Don't reorder the rolls: see the top of this file.
     fn roll<'a>(&'a self, mission: &'a Mission, rng: &mut StdRng) -> Roll<'a> {
-        let mut card = Card::plain(mission).lit();
-        if mission.needs_random_item {
-            card.item = Some(item_part(model::ITEMS.choose(rng).unwrap()));
+        let mut brought = None;
+        let mut extras = vec![];
+        for extra in &mission.extras {
+            extras.push(match extra {
+                Extra::Checklist { items } => {
+                    CardExtra::Checklist(items.iter().map(|item| item_part(item)).collect())
+                }
+                Extra::Random(Pick::Item { from: Some(items) }) => {
+                    CardExtra::Item(item_part(items.choose(rng).unwrap()))
+                }
+                Extra::Random(Pick::Item { from: None }) => {
+                    CardExtra::Item(item_part(model::ITEMS.choose(rng).unwrap()))
+                }
+                Extra::Random(Pick::Loadout {}) => CardExtra::Loadout(roll_loadout(rng)),
+                Extra::Random(Pick::Number { min, max, text }) => {
+                    let number = rng.gen_range(*min..=*max);
+                    CardExtra::Number(text.replace("{}", &number.to_string()))
+                }
+                Extra::Random(Pick::RaceMission {}) => {
+                    let race = self.0.coop_race.choose(rng).unwrap();
+                    brought = Some(race);
+                    CardExtra::Race(Box::new(self.roll(race, rng).card))
+                }
+            });
         }
-        if mission.needs_random_loadout {
-            card.loadout = roll_loadout(rng);
-        }
-        card.number = mission.needs_random_number.map(|max| rng.gen_range(1..=max));
-        let race = if mission.needs_race_mission { self.0.coop_race.choose(rng) } else { None };
-        Roll { mission, card, race }
+        let card = Card {
+            name: mission.name.clone(),
+            description: emphasize(&mission.description),
+            details: mission.details.iter().map(|d| emphasize(d)).collect(),
+            extras,
+            lit: true,
+        };
+        Roll { mission, card, race: brought }
     }
 
     /// Every mission in the list, with the drawn ones in their usual place. The others get their
@@ -220,7 +220,7 @@ impl Missions {
         list.iter()
             .map(|m| match drawn.iter().position(|(mission, _)| std::ptr::eq(*mission, m)) {
                 Some(i) => drawn.swap_remove(i).1,
-                None => Card { lit: false, ..self.roll(m, &mut seeded_rng(seed)).into_card() },
+                None => Card { lit: false, ..self.roll(m, &mut seeded_rng(seed)).card },
             })
             .collect()
     }
@@ -249,13 +249,15 @@ pub mod tests {
     pub fn made_up_missions() -> MissionsData {
         serde_json::from_value(serde_json::json!({
             "missions": [
-                { "name": "Fruit", "description": "", "needs_random_item": true },
-                { "name": "Kit", "description": "", "needs_random_loadout": true },
-                { "name": "Lap", "description": "", "needs_random_number": 4 },
+                { "name": "Fruit", "description": "", "extras": [{ "type": "random", "pick": "item" }] },
+                { "name": "Kit", "description": "", "extras": [{ "type": "random", "pick": "loadout" }] },
+                { "name": "Lap", "description": "", "extras": [
+                    { "type": "random", "pick": "number", "min": 1, "max": 4, "text": "Race {}" },
+                ] },
                 { "name": "Plain", "description": "" },
             ],
             "coop_granprix": [
-                { "name": "Relay", "description": "", "needs_race_mission": true },
+                { "name": "Relay", "description": "", "extras": [{ "type": "random", "pick": "race_mission" }] },
             ],
             "coop_race": [
                 { "name": "Hands", "description": "" },
@@ -267,27 +269,36 @@ pub mod tests {
     }
 
     fn made_up() -> Missions {
-        Missions::new(made_up_missions())
+        Missions::new(made_up_missions()).unwrap()
     }
 
     fn real() -> Missions {
-        Missions::new(serde_json::from_str(include_str!("../missions.json")).unwrap())
+        Missions::new(serde_json::from_str(include_str!("../missions.json")).unwrap()).unwrap()
     }
 
-    /// The lit cards, each as its name followed by its random extras.
+    /// What an extra shows, by name.
+    fn shown(extra: &CardExtra) -> Vec<String> {
+        match extra {
+            CardExtra::Item(part) => vec![part.name.clone()],
+            CardExtra::Loadout(parts) | CardExtra::Checklist(parts) => {
+                parts.iter().map(|part| part.name.clone()).collect()
+            }
+            CardExtra::Number(text) => vec![text.clone()],
+            CardExtra::Race(race) => names(race),
+        }
+    }
+
+    /// A card's name, followed by its extras.
+    fn names(card: &Card) -> Vec<String> {
+        std::iter::once(card.name.clone()).chain(card.extras.iter().flat_map(shown)).collect()
+    }
+
     fn lit<'a>(cards: impl IntoIterator<Item = &'a Card>) -> Vec<Vec<String>> {
-        cards
-            .into_iter()
-            .filter(|card| card.lit)
-            .map(|card| {
-                let parts = card.item.iter().chain(&card.loadout).map(|part| part.name.clone());
-                std::iter::once(card.name.clone())
-                    .chain(parts)
-                    .chain(card.number.map(|n| n.to_string()))
-                    .chain(card.race.as_ref().map(|race| race.name.clone()))
-                    .collect()
-            })
-            .collect()
+        cards.into_iter().filter(|card| card.lit).map(names).collect()
+    }
+
+    fn extras(json: serde_json::Value) -> Vec<Extra> {
+        serde_json::from_value(json).unwrap()
     }
 
     fn all(sections: &Sections) -> impl Iterator<Item = &Card> {
@@ -305,7 +316,7 @@ pub mod tests {
     fn a_seed_always_draws_the_same() {
         let missions = made_up();
         let kit = ["Kit", "Toad", "Sneeker", "Sponge", "Wario Wing"];
-        assert_eq!(lit(&missions.solo("12")), [&kit[..], &["Lap", "4"]]);
+        assert_eq!(lit(&missions.solo("12")), [&kit[..], &["Lap", "Race 4"]]);
         let coop = missions.coop("12");
         assert_eq!(lit(&coop.grand_prix), [["Relay"]]);
         assert_eq!(lit(&coop.races), [["Feet"]]);
@@ -322,11 +333,14 @@ pub mod tests {
         for (name, races) in [("Marathon", 48), ("Sprint", 4)] {
             data.coop_granprix.push(Mission {
                 name: name.to_string(),
-                needs_random_number: Some(races),
+                extras: extras(serde_json::json!([
+                    { "type": "random", "pick": "number", "min": 1, "max": races, "text": "{}" },
+                    { "type": "random", "pick": "race_mission" },
+                ])),
                 ..data.coop_granprix[0].clone()
             });
         }
-        let missions = Missions::new(data);
+        let missions = Missions::new(data).unwrap();
         let draws: Vec<String> = (1..=8)
             .map(|seed| lit(&missions.traitor(&seed.to_string())).concat().join(" "))
             .collect();
@@ -389,7 +403,7 @@ pub mod tests {
             mission.name = "Twin".to_string();
             mission.description = number.to_string();
         }
-        let missions = Missions::new(data);
+        let missions = Missions::new(data).unwrap();
         for seed in 0..50 {
             let solo = missions.solo(&seed.to_string());
             assert_eq!(lit(&solo).len(), 2);
@@ -402,17 +416,50 @@ pub mod tests {
     fn jack_of_all_trades_lists_every_item() {
         let sections = real().everything("1");
         let jack = all(&sections).find(|card| card.name == "Jack of All Trades").unwrap();
-        assert_eq!(jack.checklist.len(), model::ITEMS.len());
+        assert_eq!(names(jack).len(), 1 + model::ITEMS.len());
     }
 
     #[test]
     fn missions_that_were_not_drawn_still_pick_their_extras() {
         let sections = real().everything("12");
         let find = |name: &str| all(&sections).find(|c| c.name == name).unwrap();
-        assert!(find("Picky Drinker").item.is_some());
-        assert!(find("Tavern Brawler").number.is_some());
-        assert_eq!(find("Randomizer").loadout.len(), 4);
-        assert!(find("Mission Marathon").race.is_some());
+        assert!(matches!(find("Picky Drinker").extras[..], [CardExtra::Item(_)]));
+        assert!(matches!(find("Tavern Brawler").extras[..], [CardExtra::Number(_)]));
+        assert_eq!(names(find("Randomizer")).len(), 1 + 4);
+        assert!(matches!(find("Mission Marathon").extras[..], [CardExtra::Race(_)]));
+    }
+
+    #[test]
+    fn a_mission_shows_all_its_extras_in_order() {
+        let mut data = made_up_missions();
+        data.missions[3].extras = extras(serde_json::json!([
+            { "type": "checklist", "items": ["boo", "coin"] },
+            { "type": "random", "pick": "number", "min": 7, "max": 7, "text": "{} gulps" },
+            { "type": "random", "pick": "item", "from": ["bob-omb", "super_horn"] },
+        ]));
+        let missions = Missions::new(data).unwrap();
+        let mut items = std::collections::BTreeSet::new();
+        for seed in 0..50 {
+            let sections = missions.everything(&seed.to_string());
+            let plain = names(all(&sections).find(|card| card.name == "Plain").unwrap());
+            assert_eq!(plain[..4], ["Plain", "boo", "coin", "7 gulps"]);
+            items.insert(plain[4].clone());
+        }
+        assert_eq!(Vec::from_iter(items), ["bob-omb", "super horn"]);
+    }
+
+    #[test]
+    fn a_race_mission_keeps_its_extras_when_a_grand_prix_mission_brings_it() {
+        let mut data = made_up_missions();
+        for race in &mut data.coop_race {
+            race.extras = extras(serde_json::json!([{ "type": "random", "pick": "item" }]));
+        }
+        let missions = Missions::new(data).unwrap();
+        assert_eq!(lit(&missions.coop("12").races)[0].len(), 2);
+        assert_eq!(missions.traitor("12")[1].extras.len(), 1);
+        let sections = missions.everything("12");
+        let relay = all(&sections).find(|card| card.name == "Relay").unwrap();
+        assert_eq!(names(relay).len(), 3);
     }
 
     #[test]
