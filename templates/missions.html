@@ -26,9 +26,9 @@
   <button class="name" type="button" aria-expanded="{{ m.lit }}">{{ m.name }}</button>
   <div class="body">
     {% call body(m) %}
-    {% if let Some(single) = m.nested %}
-    <p class="single"><b>For this race: {{ single.name }}</b></p>
-    {% call body(single) %}
+    {% if let Some(race) = m.race %}
+    <p class="race"><b>For this race: {{ race.name }}</b></p>
+    {% call body(race) %}
     {% endif %}
   </div>
 </article>

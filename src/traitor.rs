@@ -77,7 +77,7 @@ struct RoleTemplate {
     shell: Shell,
     is_traitor: bool,
     player_name: String,
-    /// The co-op mission, and the single race one if it comes with one.
+    /// The Grand Prix mission, and the race mission if it brings one.
     missions: Vec<Card>,
 }
 

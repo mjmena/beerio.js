@@ -13,7 +13,7 @@ pub struct Mission {
     #[serde(default)]
     pub needs_random_number: Option<u32>,
     #[serde(default)]
-    pub needs_coop_singles: bool,
+    pub needs_race_mission: bool,
     #[serde(default)]
     pub all_items: bool,
     #[serde(default)]
@@ -24,7 +24,7 @@ pub struct Mission {
 pub struct MissionsData {
     pub missions: Vec<Mission>,
     pub coop_granprix: Vec<Mission>,
-    pub coop_single: Vec<Mission>,
+    pub coop_race: Vec<Mission>,
 }
 
 // Constants for Random Generation
