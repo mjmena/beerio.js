@@ -33,6 +33,15 @@ impl Drop for Process {
     }
 }
 
+/// Deleted even when an assertion fails.
+struct Folder(PathBuf);
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 struct Server {
     port: u16,
     /// Where the server finds its missions and assets.
@@ -88,16 +97,16 @@ where
     static COUNT: AtomicUsize = AtomicUsize::new(0);
     let count = COUNT.fetch_add(1, Ordering::Relaxed);
     let name = format!("missions-{}-{count}", std::process::id());
-    let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    // An earlier run may have had the same process ID.
-    let _ = fs::remove_dir_all(&directory);
-    fs::create_dir(&directory).unwrap();
-    fs::write(directory.join("missions.json"), missions.to_string()).unwrap();
-    symlink(concat!(env!("CARGO_MANIFEST_DIR"), "/assets"), directory.join("assets")).unwrap();
+    let folder = Folder(Path::new(env!("CARGO_TARGET_TMPDIR")).join(name));
+    // An earlier run that was cut short may have had the same process ID.
+    let _ = fs::remove_dir_all(&folder.0);
+    fs::create_dir(&folder.0).unwrap();
+    fs::write(folder.0.join("missions.json"), missions.to_string()).unwrap();
+    symlink(concat!(env!("CARGO_MANIFEST_DIR"), "/assets"), folder.0.join("assets")).unwrap();
 
     let screen = json!({ "width": 375, "height": 667, "pixelRatio": 1.0, "touch": true });
     let phone = json!({ "mobileEmulation": { "deviceMetrics": screen } });
-    run(directory, phone, |server, [browser]| test(server, browser)).await;
+    run(folder.0.clone(), phone, |server, [browser]| test(server, browser)).await;
 }
 
 /// Closes the browsers even when the test fails.
