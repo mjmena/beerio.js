@@ -3,9 +3,9 @@
 
 {% block content %}
 <div class="wall">{% call missions_ui::wall(missions) %}</div>
-{% if !singles.is_empty() %}
+{% if !races.is_empty() %}
 <h2>And for this race</h2>
-<div class="wall">{% call missions_ui::wall(singles) %}</div>
+<div class="wall">{% call missions_ui::wall(races) %}</div>
 <!-- app.js moves Grand Prix names here when they would push the race mission off screen -->
 <div id="rest" hidden>
   <h2>More Grand Prix missions</h2>

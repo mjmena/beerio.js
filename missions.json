@@ -170,7 +170,7 @@
       "details": [
         "You lose if you fail *half or more* of these challenges."
       ],
-      "needs_coop_singles": true
+      "needs_race_mission": true
     },
     {
       "name": "Mimicry",
@@ -179,7 +179,7 @@
         "For the first half of the races, attempt a single race mission.",
         "You lose if you fail *more than half* of the single race challenges"
       ],
-      "needs_coop_singles": true
+      "needs_race_mission": true
     },
     {
       "name": "Share in the Glory",
@@ -266,7 +266,7 @@
       ]
     }
   ],
-  "coop_single": [
+  "coop_race": [
     {
       "name": "Clean Sweep",
       "description": "All players must be in the top placements",

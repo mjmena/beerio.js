@@ -137,7 +137,6 @@ function startMissions() {
 
   document.body.classList.add('waiting');
   fontsReady.then(() => {
-    if ($('body.all')) $('.mission.drawn')?.scrollIntoView({ block: 'center' });
     document.body.classList.remove('waiting');
   });
 

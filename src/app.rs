@@ -3,7 +3,6 @@
 use askama::Template;
 use axum::{
     extract::{Path, State},
-    http::StatusCode,
     response::{Redirect, Response},
     routing::get,
     Router,
@@ -13,7 +12,7 @@ use tower_http::services::ServeDir;
 
 use crate::draw::{self, random_seed, Card, Coop, Missions, Sections, Thumb};
 use crate::model::MissionsData;
-use crate::shell::{notice, page, Shell, Tab};
+use crate::shell::{page, Shell, Tab};
 use crate::state::AppState;
 use crate::traitor;
 
@@ -27,7 +26,6 @@ pub fn build(missions: MissionsData) -> Router {
         .route("/{seed}/solo", get(solo))
         .route("/{seed}/randomizer", get(randomizer))
         .route("/all_missions", get(all_missions))
-        .route("/{seed}/mission/{name}", get(mission_view))
         .merge(traitor::routes())
         .nest_service("/assets", ServeDir::new("assets"))
         .with_state(AppState::new(Missions::new(missions)))
@@ -64,13 +62,13 @@ async fn solo(State(state): State<AppState>, Path(seed): Path<String>) -> Respon
 struct CoopTemplate {
     shell: Shell,
     missions: Vec<Card>,
-    /// Empty unless the Grand Prix mission comes with a single race one.
-    singles: Vec<Card>,
+    /// Empty unless the Grand Prix mission brings a race mission.
+    races: Vec<Card>,
 }
 
 async fn coop(State(state): State<AppState>, Path(seed): Path<String>) -> Response {
-    let Coop { grand_prix, singles } = state.missions.coop(&seed);
-    page(CoopTemplate { shell: Shell::seeded(Tab::Coop, seed), missions: grand_prix, singles })
+    let Coop { grand_prix, races } = state.missions.coop(&seed);
+    page(CoopTemplate { shell: Shell::seeded(Tab::Coop, seed), missions: grand_prix, races })
 }
 
 #[derive(Template)]
@@ -98,23 +96,13 @@ async fn all_missions(State(state): State<AppState>) -> Response {
     page(AllMissionsTemplate { shell: Shell::seeded(Tab::Everything, seed), sections })
 }
 
-async fn mission_view(
-    State(state): State<AppState>,
-    Path((seed, name)): Path<(String, String)>,
-) -> Response {
-    match state.missions.opened(&seed, &name) {
-        Some(sections) => page(AllMissionsTemplate { shell: Shell::seeded(Tab::Everything, seed), sections }),
-        None => notice(StatusCode::NOT_FOUND, Tab::Everything, "No such mission", "It may have been renamed. Look for it under Everything."),
-    }
-}
-
 #[cfg(test)]
 pub mod tests {
     use super::*;
     use crate::draw::tests::made_up_missions;
     use axum::{
         body::{to_bytes, Body},
-        http::{header::LOCATION, Request},
+        http::{header::LOCATION, Request, StatusCode},
     };
     use tower::ServiceExt;
 
@@ -154,7 +142,7 @@ pub mod tests {
             ("/12/solo", "Fruit"),
             ("/12/coop", "Relay"),
             ("/12/randomizer", "<figcaption>"),
-            ("/all_missions", "Co-op single race"),
+            ("/all_missions", "Co-op race"),
         ] {
             let response = get(path).await;
             assert_eq!(response.status(), StatusCode::OK, "{path}");
@@ -193,9 +181,7 @@ pub mod tests {
             ("/a%20b/solo", "Solo", "solo"),
             ("/a%20b/coop", "Co-op", "coop"),
             ("/a%20b/randomizer", "Loadout", "randomizer"),
-            ("/a%20b/mission/Kit", "Everything", "all"),
             ("/all_missions", "Everything", "all"),
-            ("/12/mission/Nope", "Everything", "all"),
             ("/traitor/create", "Traitor", "traitor"),
             ("/traitor/GONE", "Traitor", "traitor"),
         ] {
@@ -213,13 +199,6 @@ pub mod tests {
         assert_eq!(response.headers()[LOCATION], "/traitor/create");
     }
 
-    #[tokio::test]
-    async fn an_unknown_mission_is_not_found() {
-        let response = get("/12/mission/Nope").await;
-        assert_eq!(response.status(), StatusCode::NOT_FOUND);
-        assert!(body(response).await.contains("No such mission"));
-    }
-
     /// What a seed draws is tested in `draw`. This checks that the pages show it.
     #[tokio::test]
     async fn pages_show_the_draw_with_its_extras() {
@@ -232,13 +211,10 @@ pub mod tests {
 
         assert_eq!(drawn_on(&page_at("/12/coop").await), ["Relay", "Feet"]);
 
-        let fruit = page_at("/12/mission/Fruit").await;
-        assert_eq!(drawn_on(&fruit), ["Fruit"]);
-        assert!(fruit.contains("<figcaption>bullet bill<"));
-
-        let relay = page_at("/12/mission/Relay").await;
-        assert_eq!(drawn_on(&relay), ["Relay"]);
-        assert!(relay.contains("<p class=\"single\"><b>For this race: Feet<"));
+        let everything = page_at("/all_missions").await;
+        assert!(drawn_on(&everything).is_empty());
+        assert!(everything.contains("<p class=\"race\"><b>For this race: "));
+        assert!(everything.contains("<figure class=\"item\">"));
 
         let randomizer = page_at("/12/randomizer").await;
         for part in ["Bowser", "Landship", "Retro Off-Road", "Plane Glider"] {

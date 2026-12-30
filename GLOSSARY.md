@@ -7,11 +7,18 @@ A party companion for Mario Kart drinking games. It hands out missions and loado
 ### Missions
 
 **Mission**:
-A challenge to complete while playing Mario Kart. It is for solo play, a co-op Grand Prix or a co-op single race.
+A challenge to complete while playing Mario Kart. It is a solo mission, a Grand Prix mission or a race mission.
 _Avoid_: Task, quest
 
+**Grand Prix mission**:
+A co-op mission that lasts a whole Grand Prix. Some bring a race mission with them.
+
+**Race mission**:
+A co-op mission that lasts a single race.
+_Avoid_: Nested mission, single, co-op single
+
 **Seed**:
-The text in a link that decides what is drawn. The same seed always gives the same draw, so everyone who opens a shared link sees the same thing.
+The text in a link that decides what is drawn. Everyone who opens a shared link sees the same draw, until the missions themselves are edited.
 _Avoid_: Room, game ID
 
 **Draw**:
