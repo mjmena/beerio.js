@@ -55,5 +55,8 @@ fn refuses_to_start_when_the_port_is_invalid() {
     let stderr = std::io::read_to_string(server.0.stderr.take().unwrap()).unwrap();
 
     assert!(!status.success());
-    assert!(stderr.contains("PORT") && stderr.contains("beer"), "{stderr}");
+    assert!(
+        stderr.contains("PORT") && stderr.contains("beer"),
+        "{stderr}"
+    );
 }
