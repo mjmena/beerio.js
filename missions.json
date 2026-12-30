@@ -157,6 +157,10 @@
     {
       "name": "Drowning in Sorrow",
       "description": "You can only drink while submerged in water."
+    },
+    {
+      "name": "Broke",
+      "description": "Finish *two* races with 0 coins."
     }
   ],
   "coop_granprix": [
@@ -246,6 +250,20 @@
       "name": "Squad Goals",
       "description": "Every player must use the same random loadout.",
       "needs_random_loadout": true
+    },
+    {
+      "name": "Budget Cuts",
+      "description": "The group has 15 item uses for the whole Gran Prix.",
+      "details": [
+        "Count each use out loud."
+      ]
+    },
+    {
+      "name": "Relay",
+      "description": "Each race has one designated drinker, who must finish their share *and* place in the top 6.",
+      "details": [
+        "Rotate the designated drinker every race."
+      ]
     }
   ],
   "coop_single": [
@@ -324,6 +342,13 @@
     {
       "name": "Waiting in Line",
       "description": "While 1 player is using Bullet Bill, the other players can’t drive."
+    },
+    {
+      "name": "Radio Silence",
+      "description": "No talking from the countdown until everyone finishes.",
+      "details": [
+        "Each slip adds one required CPU hit."
+      ]
     }
   ]
 }
