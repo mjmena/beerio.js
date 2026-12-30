@@ -1,10 +1,10 @@
 mod app;
+mod draw;
 mod lobby;
 mod model;
 mod shell;
 mod state;
 mod traitor;
-mod view;
 
 const DEFAULT_PORT: u16 = 3000;
 

@@ -1,15 +1,15 @@
+use crate::draw::Missions;
 use crate::lobby::Lobbies;
-use crate::model::MissionsData;
 use std::sync::Arc;
 
 #[derive(Clone)]
 pub struct AppState {
-    pub missions: Arc<MissionsData>,
+    pub missions: Arc<Missions>,
     pub lobbies: Lobbies,
 }
 
 impl AppState {
-    pub fn new(missions: MissionsData) -> Self {
+    pub fn new(missions: Missions) -> Self {
         Self {
             missions: Arc::new(missions),
             lobbies: Lobbies::default(),

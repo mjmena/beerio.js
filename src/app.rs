@@ -11,11 +11,11 @@ use axum::{
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use tower_http::services::ServeDir;
 
-use crate::model::{Mission, MissionsData};
+use crate::draw::{self, random_seed, Card, Coop, Missions, Sections, Thumb};
+use crate::model::MissionsData;
 use crate::shell::{notice, page, Shell, Tab};
 use crate::state::AppState;
 use crate::traitor;
-use crate::view::{self, random_seed, Card, Thumb};
 
 /// Every route, ready to serve, with no lobbies yet. Assets are read from `assets` in the
 /// working directory.
@@ -30,7 +30,7 @@ pub fn build(missions: MissionsData) -> Router {
         .route("/{seed}/mission/{name}", get(mission_view))
         .merge(traitor::routes())
         .nest_service("/assets", ServeDir::new("assets"))
-        .with_state(AppState::new(missions))
+        .with_state(AppState::new(Missions::new(missions)))
 }
 
 fn encode(text: &str) -> String {
@@ -55,12 +55,7 @@ struct SoloTemplate {
 }
 
 async fn solo(State(state): State<AppState>, Path(seed): Path<String>) -> Response {
-    let missions = view::wall(
-        &state.missions.missions,
-        view::draw_solo(&seed, &state.missions),
-        &seed,
-        &state.missions,
-    );
+    let missions = state.missions.solo(&seed);
     page(SoloTemplate { shell: Shell::seeded(Tab::Solo, seed), missions })
 }
 
@@ -74,13 +69,8 @@ struct CoopTemplate {
 }
 
 async fn coop(State(state): State<AppState>, Path(seed): Path<String>) -> Response {
-    let mut drawn = view::draw_coop(&seed, &state.missions);
-    let singles = match drawn.nested.take() {
-        Some(single) => view::wall(&state.missions.coop_single, vec![*single], &seed, &state.missions),
-        None => vec![],
-    };
-    let missions = view::wall(&state.missions.coop_granprix, vec![drawn], &seed, &state.missions);
-    page(CoopTemplate { shell: Shell::seeded(Tab::Coop, seed), missions, singles })
+    let Coop { grand_prix, singles } = state.missions.coop(&seed);
+    page(CoopTemplate { shell: Shell::seeded(Tab::Coop, seed), missions: grand_prix, singles })
 }
 
 #[derive(Template)]
@@ -91,7 +81,7 @@ struct RandomizerTemplate {
 }
 
 async fn randomizer(Path(seed): Path<String>) -> Response {
-    let walls = view::loadout_walls(&seed);
+    let walls = draw::loadout_walls(&seed);
     page(RandomizerTemplate { shell: Shell::seeded(Tab::Loadout, seed), walls })
 }
 
@@ -99,38 +89,21 @@ async fn randomizer(Path(seed): Path<String>) -> Response {
 #[template(path = "all_missions.html")]
 struct AllMissionsTemplate {
     shell: Shell,
-    sections: Vec<(&'static str, Vec<Card>)>,
-}
-
-/// Every mission in the game, optionally with one of them open.
-fn everything(seed: String, missions: &MissionsData, open: Option<&Mission>) -> Response {
-    let wall = |list: &[Mission]| {
-        let drawn = open.map(|m| Card::drawn(m, &mut view::seeded_rng(&seed), missions));
-        view::wall(list, drawn.into_iter().collect(), &seed, missions)
-    };
-    let sections = vec![
-        ("Solo", wall(&missions.missions)),
-        ("Co-op Grand Prix", wall(&missions.coop_granprix)),
-        ("Co-op single race", wall(&missions.coop_single)),
-    ];
-    page(AllMissionsTemplate { shell: Shell::seeded(Tab::Everything, seed), sections })
+    sections: Sections,
 }
 
 async fn all_missions(State(state): State<AppState>) -> Response {
-    everything(random_seed(), &state.missions, None)
+    let seed = random_seed();
+    let sections = state.missions.everything(&seed);
+    page(AllMissionsTemplate { shell: Shell::seeded(Tab::Everything, seed), sections })
 }
 
 async fn mission_view(
     State(state): State<AppState>,
     Path((seed, name)): Path<(String, String)>,
 ) -> Response {
-    let data = &state.missions;
-    let mission = data.missions.iter()
-        .chain(&data.coop_granprix)
-        .chain(&data.coop_single)
-        .find(|m| m.name.eq_ignore_ascii_case(&name));
-    match mission {
-        Some(mission) => everything(seed, data, Some(mission)),
+    match state.missions.opened(&seed, &name) {
+        Some(sections) => page(AllMissionsTemplate { shell: Shell::seeded(Tab::Everything, seed), sections }),
         None => notice(StatusCode::NOT_FOUND, Tab::Everything, "No such mission", "It may have been renamed. Look for it under Everything."),
     }
 }
@@ -138,31 +111,16 @@ async fn mission_view(
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use crate::draw::tests::made_up_missions;
     use axum::{
         body::{to_bytes, Body},
         http::{header::LOCATION, Request},
     };
     use tower::ServiceExt;
 
-    /// The whole app with a few made-up missions, so editing missions.json breaks no test.
+    /// The whole app with a few made-up missions.
     pub fn app() -> Router {
-        let missions = serde_json::json!({
-            "missions": [
-                { "name": "Fruit", "description": "", "needs_random_item": true },
-                { "name": "Kit", "description": "", "needs_random_loadout": true },
-                { "name": "Lap", "description": "", "needs_random_number": 4 },
-                { "name": "Plain", "description": "" },
-            ],
-            "coop_granprix": [
-                { "name": "Relay", "description": "", "needs_coop_singles": true },
-            ],
-            "coop_single": [
-                { "name": "Hands", "description": "" },
-                { "name": "Eyes", "description": "" },
-                { "name": "Feet", "description": "" },
-            ],
-        });
-        build(serde_json::from_value(missions).unwrap())
+        build(made_up_missions())
     }
 
     async fn get(path: &str) -> Response {
@@ -175,33 +133,19 @@ pub mod tests {
         String::from_utf8(bytes.to_vec()).unwrap()
     }
 
-    /// What each drawn mission shows: its name, then its random extras.
-    pub async fn drawn(path: &str) -> Vec<Vec<String>> {
-        drawn_on(&body(get(path).await).await)
-    }
-
-    pub fn drawn_on(page: &str) -> Vec<Vec<String>> {
-        page.split("<article class=\"mission")
-            .filter_map(|article| article.strip_prefix(" open drawn"))
+    /// The names of the missions a page shows as drawn.
+    pub fn drawn_on(page: &str) -> Vec<&str> {
+        page.split("<article class=\"mission open drawn\">")
+            .skip(1)
             .map(|article| {
-                let markers = [
-                    "aria-expanded=\"true\">",
-                    "<figcaption>",
-                    "<p class=\"number\">",
-                    "<p class=\"single\"><b>",
-                ];
-                let mut found: Vec<(usize, String)> = markers
-                    .iter()
-                    .flat_map(|marker| article.match_indices(marker))
-                    .map(|(at, marker)| {
-                        let text = &article[at + marker.len()..];
-                        (at, text[..text.find('<').unwrap()].to_string())
-                    })
-                    .collect();
-                found.sort();
-                found.into_iter().map(|(_, text)| text).collect()
+                let name = article.split("aria-expanded=\"true\">").nth(1).unwrap();
+                &name[..name.find('<').unwrap()]
             })
             .collect()
+    }
+
+    pub async fn page_at(path: &str) -> String {
+        body(get(path).await).await
     }
 
     #[tokio::test]
@@ -276,29 +220,27 @@ pub mod tests {
         assert!(body(response).await.contains("No such mission"));
     }
 
+    /// What a seed draws is tested in `draw`. This checks that the pages show it.
     #[tokio::test]
-    async fn a_grand_prix_mission_brings_its_race() {
-        let coop = drawn("/12/coop").await;
-        assert_eq!(coop.len(), 2);
-        assert_eq!(coop[0], ["Relay"]);
-        assert!(["Hands", "Eyes", "Feet"].contains(&coop[1][0].as_str()));
+    async fn pages_show_the_draw_with_its_extras() {
+        let solo = page_at("/12/solo").await;
+        assert_eq!(drawn_on(&solo), ["Kit", "Lap"]);
+        for part in ["Toad", "Sneeker", "Sponge", "Wario Wing"] {
+            assert!(solo.contains(&format!("<figcaption>{part}<")), "{part}");
+        }
+        assert!(solo.contains("<p class=\"number\">Race 4<"));
 
-        let opened = drawn("/12/mission/Relay").await;
-        assert_eq!(opened.len(), 1);
-        assert_eq!(opened[0][0], "Relay");
-        assert!(opened[0][1].starts_with("For this race: "));
-    }
+        assert_eq!(drawn_on(&page_at("/12/coop").await), ["Relay", "Feet"]);
 
-    /// If this fails, links that people have shared now show something else.
-    #[tokio::test]
-    async fn a_seed_always_draws_the_same() {
-        let kit = ["Kit", "Toad", "Sneeker", "Sponge", "Wario Wing"];
-        assert_eq!(drawn("/12/solo").await, [&kit[..], &["Lap", "Race 4"]]);
-        assert_eq!(drawn("/12/coop").await, [["Relay"], ["Feet"]]);
-        assert_eq!(drawn("/12/mission/Fruit").await, [["Fruit", "bullet bill"]]);
-        assert_eq!(drawn("/12/mission/Relay").await, [["Relay", "For this race: Feet"]]);
+        let fruit = page_at("/12/mission/Fruit").await;
+        assert_eq!(drawn_on(&fruit), ["Fruit"]);
+        assert!(fruit.contains("<figcaption>bullet bill<"));
 
-        let randomizer = body(get("/12/randomizer").await).await;
+        let relay = page_at("/12/mission/Relay").await;
+        assert_eq!(drawn_on(&relay), ["Relay"]);
+        assert!(relay.contains("<p class=\"single\"><b>For this race: Feet<"));
+
+        let randomizer = page_at("/12/randomizer").await;
         for part in ["Bowser", "Landship", "Retro Off-Road", "Plane Glider"] {
             assert!(randomizer.contains(&format!("<figcaption>{part}<")), "{part}");
         }

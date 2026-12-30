@@ -10,7 +10,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::sync::LazyLock;
 
-use crate::view::random_seed;
+use crate::draw::random_seed;
 
 /// The tab a page belongs to.
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -18,10 +18,10 @@ use futures::stream;
 use serde::Deserialize;
 use std::convert::Infallible;
 
+use crate::draw::Card;
 use crate::lobby::{Gathering, LobbyError, LobbyView, PlayerId, PlayerView, LOBBY_LIFETIME};
 use crate::shell::{notice, page, Shell, Tab};
 use crate::state::AppState;
-use crate::view::{self, Card};
 
 const PLAYER_COOKIE: &str = "beerio_player";
 
@@ -281,7 +281,7 @@ fn render_lobby(
         } => page(RoleTemplate {
             is_traitor,
             player_name: name,
-            missions: traitor_missions(state, &seed),
+            missions: state.missions.traitor(&seed),
             shell: Shell::seeded(Tab::Traitor, seed),
         }),
         LobbyView::AlreadyStarted => page(ClosedTemplate { shell: Shell::new(Tab::Traitor) }),
@@ -330,13 +330,6 @@ fn name_rejected(
     render_lobby(state, code, headers, rejected)
 }
 
-fn traitor_missions(state: &AppState, seed: &str) -> Vec<Card> {
-    // Traitor Mode borrows the co-op missions for now.
-    let mut mission = view::draw_coop(seed, &state.missions);
-    let single = mission.nested.take().map(|single| *single);
-    std::iter::once(mission).chain(single).collect()
-}
-
 fn to_lobby(code: &str) -> Redirect {
     Redirect::to(&format!("/traitor/{code}"))
 }
@@ -365,7 +358,7 @@ fn player_id(headers: &HeaderMap) -> Option<PlayerId> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::tests::{app, check_frame, drawn, drawn_on};
+    use crate::app::tests::{app, check_frame, drawn_on, page_at};
     use axum::{
         body::{to_bytes, Body},
         http::{header::LOCATION, Request},
@@ -477,7 +470,7 @@ mod tests {
                 let seed = check_frame("role", &role, "Traitor", "traitor").await;
                 let mission = drawn_on(&role);
                 assert_eq!(mission.len(), 2);
-                assert_eq!(mission, drawn(&format!("/{seed}/coop")).await);
+                assert_eq!(mission, drawn_on(&page_at(&format!("/{seed}/coop")).await));
                 seeds.push(seed);
             }
             assert!(seeds.iter().all(|seed| *seed == seeds[0]), "{seeds:?}");
