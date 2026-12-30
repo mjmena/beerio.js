@@ -3,9 +3,9 @@
 {% block content %}
 {% for wall in walls %}
 <div class="parts">
-  {% for part in wall %}{% if part.lit %}<figure><img src="{{ part.img }}" alt=""><figcaption>{{ part.name }}</figcaption></figure>{% else %}<img src="{{ part.img }}" alt="">{% endif %}{% endfor %}
+  {% for part in wall %}{% if part.lit %}<figure class="drawn open"><img src="{{ part.img }}" alt=""><figcaption>{{ part.name }}</figcaption></figure>{% else %}<img src="{{ part.img }}" alt="">{% endif %}{% endfor %}
 </div>
 {% endfor %}
 {% endblock %}
 
-{% block action %}<button class="action" id="draw" type="button">Draw again</button>{% endblock %}
+{% block action %}<button class="action" id="draw" type="button" data-first="Draw your loadout">Draw again</button>{% endblock %}
