@@ -26,16 +26,17 @@ addEventListener('pageshow', (e) => { if (e.persisted) syncTheme(); });
 
 // Kept for this tab: `last` is what the home page offers to carry on with, and `lobby` is where
 // Traitor leads from the other modes.
-const carryOnWith = (mode, what) => {
-  sessionStorage.setItem('last', JSON.stringify({ href: location.pathname + location.search, mode, what }));
+const carryOnWith = (mode, what, href = location.pathname + location.search) => {
+  sessionStorage.setItem('last', JSON.stringify({ href, mode, what }));
 };
 const lastPlayed = () => JSON.parse(sessionStorage.getItem('last'));
 
 function rememberLobby() {
-  const here = location.pathname;
+  // Not the whole path: a rejected name leaves the player at an address below the lobby's own.
+  const here = location.pathname.split('/').slice(0, 3).join('/');
   if ($('#role, #live[data-src$="joined=true"]')) {
     sessionStorage.setItem('lobby', here);
-    carryOnWith('Traitor', `Lobby ${here.split('/').pop()}`);
+    carryOnWith('Traitor', `Lobby ${here.split('/').pop()}`, here);
     return;
   }
   // The lobby is gone, or this player is no longer in it.

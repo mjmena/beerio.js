@@ -112,6 +112,33 @@ async fn traitor_leads_back_to_the_lobby_until_it_is_gone() {
     .await;
 }
 
+/// A rejected name leaves the player at the address the form was sent to.
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn traitor_leads_back_to_the_lobby_after_a_rejected_name() {
+    with_phone(missions(), |server, browser| async move {
+        browser.goto(&server.url("/traitor/create")).await.unwrap();
+        let lobby = open_lobby(&browser).await;
+        // Past the limit of the field, which would otherwise not let it be typed.
+        let rename = "const name = document.querySelector('#name');
+            name.value = 'a'.repeat(21);
+            name.form.submit()";
+        browser.execute(rename, vec![]).await.unwrap();
+        wait_until(&browser, "return document.querySelector('.problem') !== null").await;
+
+        tap(&browser, ".modes [aria-label=Home]").await;
+        assert_eq!(offer(&browser).await, format!("Carry on with Traitor Lobby {}", &lobby[9..]));
+        tap(&browser, "#resume").await;
+        wait_until(&browser, &format!("return location.pathname === '{lobby}'")).await;
+        tap(&browser, ".modes .solo-mode").await;
+        wait_until(&browser, "return location.pathname.endsWith('/solo')").await;
+        page(&browser).await;
+        tap(&browser, ".modes .traitor-mode").await;
+        wait_until(&browser, &format!("return location.pathname === '{lobby}'")).await;
+    })
+    .await;
+}
+
 #[tokio::test]
 #[ignore = "needs a browser"]
 async fn the_modes_and_home_page_fit_a_small_phone() {

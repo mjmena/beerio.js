@@ -1,17 +1,17 @@
 {% extends "base.html" %}
 
 {% block content %}
-<h1>{{ live.code }}</h1>
-<p class="lead">Send this link to everyone playing.<button class="link" id="copy" type="button" data-path="/traitor/{{ live.code }}"></button></p>
+<h1>{{ live.address.code }}</h1>
+<p class="lead">Send this link to everyone playing.<button class="link" id="copy" type="button" data-path="{{ live.address }}"></button></p>
 
-<form class="name-form" action="/traitor/{{ live.code }}/{% if live.has_joined %}name{% else %}join{% endif %}" method="post">
+<form class="name-form" action="{% if live.has_joined %}{{ live.address.rename() }}{% else %}{{ live.address.join() }}{% endif %}" method="post">
   <label for="name">Your name</label>
   <input id="name" name="name" value="{{ name }}" maxlength="20" autocomplete="nickname" required>
   <button type="submit">{% if live.has_joined %}Change{% else %}Join{% endif %}</button>
   {% if let Some(notice) = notice %}<p class="problem" role="alert">{{ notice }}</p>{% endif %}
 </form>
 
-<div id="live" data-src="/traitor/{{ live.code }}/live?joined={{ live.has_joined }}">
+<div id="live" data-src="{{ live.address.live(live.has_joined) }}">
   {# Safe: a template of its own, which escapes what it shows. #}
   {{ live|safe }}
 </div>

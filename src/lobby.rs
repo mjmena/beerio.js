@@ -1,12 +1,13 @@
 //! Every lobby for Traitor Mode, and all the rules about them.
 //!
-//! Callers name a lobby by its code and a player by their private ID. Locking,
-//! timers and change announcements stay in here. Must be used inside a Tokio
-//! runtime, because players and lobbies are removed on timers.
+//! Callers name a lobby by its code and a visitor by their private ID, if they have one. Whether
+//! the visitor is in the lobby is decided here, as are all other rules. Locking, timers and change announcements stay in here. Must be used inside a Tokio runtime, because players and
+//! lobbies are removed on timers.
 
 use rand::{distributions::Alphanumeric, Rng};
 use std::collections::HashMap;
 use std::fmt;
+use std::str::FromStr;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use tokio::sync::watch;
@@ -15,9 +16,42 @@ use tokio::sync::watch;
 const AWAY_GRACE: Duration = Duration::from_secs(30);
 /// How long a lobby exists, counted from its creation.
 pub const LOBBY_LIFETIME: Duration = Duration::from_secs(12 * 60 * 60);
+const CODE_LENGTH: usize = 4;
 const MIN_PLAYERS: usize = 3;
 /// In UTF-16 code units, to match `maxlength` on the name fields in the templates.
 const MAX_NAME_LENGTH: usize = 20;
+
+/// The four characters that identify a lobby: letters and digits, always in upper case.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct LobbyCode(String);
+
+impl LobbyCode {
+    fn random() -> Self {
+        Self(random_text(CODE_LENGTH).to_uppercase())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for LobbyCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// Reads a code in any letter case. No lobby has a code that is anything else.
+impl FromStr for LobbyCode {
+    type Err = LobbyError;
+
+    fn from_str(typed: &str) -> Result<Self, LobbyError> {
+        if typed.len() != CODE_LENGTH || !typed.chars().all(|c| c.is_ascii_alphanumeric()) {
+            return Err(LobbyError::NoSuchLobby);
+        }
+        Ok(Self(typed.to_uppercase()))
+    }
+}
 
 /// A player's identity. Secret: whoever holds it can see that player's role.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,22 +106,22 @@ impl fmt::Display for LobbyError {
 #[derive(Clone, Debug, PartialEq)]
 pub enum LobbyView {
     Gathering(Gathering),
-    /// The game has started and the viewer is in it.
+    /// The game has started and the visitor is in it.
     Playing {
         name: String,
         is_traitor: bool,
         seed: String,
     },
-    /// The game has started without the viewer.
+    /// The game has started without the visitor.
     AlreadyStarted,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Gathering {
-    /// The viewer's name, if they have joined.
+    /// The visitor's name, if they have joined.
     pub your_name: Option<String>,
     pub you_are_owner: bool,
-    /// The owner removed the viewer, who has not joined again.
+    /// The owner removed the visitor, who has not joined again.
     pub you_were_kicked: bool,
     pub players: Vec<PlayerView>,
     /// How many more players must join before the game can start.
@@ -139,12 +173,17 @@ impl Lobby {
         self.players.first().map(|p| &p.id)
     }
 
-    fn check_owner(&self, id: &PlayerId) -> Result<(), LobbyError> {
-        self.player(id).ok_or(LobbyError::NotAPlayer)?;
-        if self.owner() != Some(id) {
+    fn check_player(&self, visitor: Option<&PlayerId>) -> Result<PlayerId, LobbyError> {
+        let player = visitor.and_then(|id| self.player(id)).ok_or(LobbyError::NotAPlayer)?;
+        Ok(player.id.clone())
+    }
+
+    fn check_owner(&self, visitor: Option<&PlayerId>) -> Result<PlayerId, LobbyError> {
+        let id = self.check_player(visitor)?;
+        if self.owner() != Some(&id) {
             return Err(LobbyError::NotOwner);
         }
-        Ok(())
+        Ok(id)
     }
 
     fn announce(&self) {
@@ -185,8 +224,8 @@ impl Lobby {
         id
     }
 
-    fn view(&self, viewer: Option<&PlayerId>) -> LobbyView {
-        let you = viewer.and_then(|id| self.player(id));
+    fn view(&self, visitor: Option<&PlayerId>) -> LobbyView {
+        let you = visitor.and_then(|id| self.player(id));
         if let Some(traitor) = &self.traitor {
             return match you {
                 Some(player) => LobbyView::Playing {
@@ -200,14 +239,14 @@ impl Lobby {
         LobbyView::Gathering(Gathering {
             your_name: you.map(|p| p.name.clone()),
             you_are_owner: you.is_some_and(|p| self.owner() == Some(&p.id)),
-            you_were_kicked: viewer.is_some_and(|id| self.kicked.contains(id)),
+            you_were_kicked: visitor.is_some_and(|id| self.kicked.contains(id)),
             players: self
                 .players
                 .iter()
                 .map(|p| PlayerView {
                     seat: p.seat,
                     name: p.name.clone(),
-                    is_you: Some(&p.id) == viewer,
+                    is_you: Some(&p.id) == visitor,
                     is_away: p.has_connected && p.connections == 0,
                     is_owner: self.owner() == Some(&p.id),
                 })
@@ -219,12 +258,12 @@ impl Lobby {
 
 #[derive(Clone, Default)]
 pub struct Lobbies {
-    by_code: Arc<Mutex<HashMap<String, Lobby>>>,
+    by_code: Arc<Mutex<HashMap<LobbyCode, Lobby>>>,
 }
 
 impl Lobbies {
     /// Creates a lobby whose first player is its creator. Returns its code.
-    pub fn create(&self, creator: &str) -> Result<(String, PlayerId), LobbyError> {
+    pub fn create(&self, creator: &str) -> Result<(LobbyCode, PlayerId), LobbyError> {
         let name = tidy_name(creator)?;
         let mut lobby = Lobby {
             players: Vec::new(),
@@ -239,7 +278,7 @@ impl Lobbies {
         let code = {
             let mut lobbies = self.lock();
             let code = loop {
-                let code = random_text(4).to_uppercase();
+                let code = LobbyCode::random();
                 if !lobbies.contains_key(&code) {
                     break code;
                 }
@@ -260,7 +299,7 @@ impl Lobbies {
     /// Joins a lobby. Someone who is already in it (`current`) keeps their place.
     pub fn join(
         &self,
-        code: &str,
+        code: &LobbyCode,
         current: Option<&PlayerId>,
         name: &str,
     ) -> Result<PlayerId, LobbyError> {
@@ -280,11 +319,17 @@ impl Lobbies {
         Ok(id)
     }
 
-    pub fn rename(&self, code: &str, id: &PlayerId, name: &str) -> Result<(), LobbyError> {
+    pub fn rename(
+        &self,
+        code: &LobbyCode,
+        visitor: Option<&PlayerId>,
+        name: &str,
+    ) -> Result<(), LobbyError> {
         self.with_lobby(code, |lobby| {
+            let id = lobby.check_player(visitor)?;
             lobby.check_gathering()?;
-            let name = lobby.check_name(name, Some(id))?;
-            let player = lobby.player_mut(id).ok_or(LobbyError::NotAPlayer)?;
+            let name = lobby.check_name(name, Some(&id))?;
+            let player = lobby.player_mut(&id).ok_or(LobbyError::NotAPlayer)?;
             player.name = name;
             lobby.announce();
             Ok(())
@@ -292,15 +337,20 @@ impl Lobbies {
     }
 
     /// Lets the owner remove another player, who may join again.
-    pub fn kick(&self, code: &str, id: &PlayerId, seat: u32) -> Result<(), LobbyError> {
+    pub fn kick(
+        &self,
+        code: &LobbyCode,
+        visitor: Option<&PlayerId>,
+        seat: u32,
+    ) -> Result<(), LobbyError> {
         self.with_lobby(code, |lobby| {
-            lobby.check_owner(id)?;
+            let id = lobby.check_owner(visitor)?;
             lobby.check_gathering()?;
             // Whoever held an unknown seat has already left.
             let Some(position) = lobby.players.iter().position(|p| p.seat == seat) else {
                 return Ok(());
             };
-            if lobby.players[position].id == *id {
+            if lobby.players[position].id == id {
                 return Err(LobbyError::CannotKickYourself);
             }
             let player = lobby.players.remove(position);
@@ -311,9 +361,9 @@ impl Lobbies {
     }
 
     /// Lets the owner start the game: picks the Traitor and fixes the list of players.
-    pub fn start(&self, code: &str, id: &PlayerId) -> Result<(), LobbyError> {
+    pub fn start(&self, code: &LobbyCode, visitor: Option<&PlayerId>) -> Result<(), LobbyError> {
         self.with_lobby(code, |lobby| {
-            lobby.check_owner(id)?;
+            lobby.check_owner(visitor)?;
             lobby.check_gathering()?;
             if lobby.players.len() < MIN_PLAYERS {
                 return Err(LobbyError::NotEnoughPlayers);
@@ -325,16 +375,16 @@ impl Lobbies {
         })
     }
 
-    pub fn view(&self, code: &str, viewer: Option<&PlayerId>) -> Result<LobbyView, LobbyError> {
-        self.with_lobby(code, |lobby| Ok(lobby.view(viewer)))
+    pub fn view(&self, code: &LobbyCode, visitor: Option<&PlayerId>) -> Result<LobbyView, LobbyError> {
+        self.with_lobby(code, |lobby| Ok(lobby.view(visitor)))
     }
 
     /// Follows a lobby live. A player is present while they hold at least one
     /// connection, and away once the last is dropped.
-    pub fn connect(&self, code: &str, viewer: Option<&PlayerId>) -> Result<Connection, LobbyError> {
+    pub fn connect(&self, code: &LobbyCode, visitor: Option<&PlayerId>) -> Result<Connection, LobbyError> {
         self.with_lobby(code, |lobby| {
             let mut returned = false;
-            if let Some(player) = viewer.and_then(|id| lobby.player_mut(id)) {
+            if let Some(player) = visitor.and_then(|id| lobby.player_mut(id)) {
                 returned = player.connections == 0;
                 player.connections += 1;
                 player.has_connected = true;
@@ -344,15 +394,15 @@ impl Lobbies {
             }
             Ok(Connection {
                 lobbies: self.clone(),
-                code: code.to_string(),
-                viewer: viewer.cloned(),
+                code: code.clone(),
+                visitor: visitor.cloned(),
                 changes: lobby.changes.subscribe(),
                 is_first: true,
             })
         })
     }
 
-    fn disconnect(&self, code: &str, id: &PlayerId) {
+    fn disconnect(&self, code: &LobbyCode, id: &PlayerId) {
         let absence = self.with_lobby(code, |lobby| {
             let player = lobby.player_mut(id).ok_or(LobbyError::NotAPlayer)?;
             player.connections -= 1;
@@ -372,12 +422,12 @@ impl Lobbies {
         }
     }
 
-    fn remove_if_still_absent(&self, code: &str, id: &PlayerId, absence: u64) {
+    fn remove_if_still_absent(&self, code: &LobbyCode, id: &PlayerId, absence: u64) {
         // A connection can be dropped while the runtime is shutting down.
         let Ok(runtime) = tokio::runtime::Handle::try_current() else {
             return;
         };
-        let (lobbies, code, id) = (self.clone(), code.to_string(), id.clone());
+        let (lobbies, code, id) = (self.clone(), code.clone(), id.clone());
         runtime.spawn(async move {
             tokio::time::sleep(AWAY_GRACE).await;
             let _ = lobbies.with_lobby(&code, |lobby| {
@@ -396,13 +446,13 @@ impl Lobbies {
 
     fn with_lobby<T>(
         &self,
-        code: &str,
+        code: &LobbyCode,
         action: impl FnOnce(&mut Lobby) -> Result<T, LobbyError>,
     ) -> Result<T, LobbyError> {
         action(self.lock().get_mut(code).ok_or(LobbyError::NoSuchLobby)?)
     }
 
-    fn lock(&self) -> MutexGuard<'_, HashMap<String, Lobby>> {
+    fn lock(&self) -> MutexGuard<'_, HashMap<LobbyCode, Lobby>> {
         self.by_code.lock().unwrap()
     }
 }
@@ -410,8 +460,8 @@ impl Lobbies {
 /// One open page following a lobby. Dropping it is how a player disconnects.
 pub struct Connection {
     lobbies: Lobbies,
-    code: String,
-    viewer: Option<PlayerId>,
+    code: LobbyCode,
+    visitor: Option<PlayerId>,
     changes: watch::Receiver<()>,
     is_first: bool,
 }
@@ -423,13 +473,13 @@ impl Connection {
         if !std::mem::take(&mut self.is_first) {
             self.changes.changed().await.ok()?;
         }
-        self.lobbies.view(&self.code, self.viewer.as_ref()).ok()
+        self.lobbies.view(&self.code, self.visitor.as_ref()).ok()
     }
 }
 
 impl Drop for Connection {
     fn drop(&mut self) {
-        if let Some(id) = &self.viewer {
+        if let Some(id) = &self.visitor {
             self.lobbies.disconnect(&self.code, id);
         }
     }
@@ -463,20 +513,20 @@ mod tests {
         Duration::from_secs(n)
     }
 
-    fn gathering(lobbies: &Lobbies, code: &str, viewer: Option<&PlayerId>) -> Gathering {
-        match lobbies.view(code, viewer).unwrap() {
+    fn gathering(lobbies: &Lobbies, code: &LobbyCode, visitor: Option<&PlayerId>) -> Gathering {
+        match lobbies.view(code, visitor).unwrap() {
             LobbyView::Gathering(gathering) => gathering,
             other => panic!("expected a gathering lobby, got {other:?}"),
         }
     }
 
-    fn names(lobbies: &Lobbies, code: &str) -> Vec<String> {
+    fn names(lobbies: &Lobbies, code: &LobbyCode) -> Vec<String> {
         let players = gathering(lobbies, code, None).players;
         players.into_iter().map(|p| p.name).collect()
     }
 
     /// A lobby of Ann, Bob and Cat, all connected.
-    fn three_players(lobbies: &Lobbies) -> (String, [PlayerId; 3], Vec<Connection>) {
+    fn three_players(lobbies: &Lobbies) -> (LobbyCode, [PlayerId; 3], Vec<Connection>) {
         let (code, ann) = lobbies.create("Ann").unwrap();
         let bob = lobbies.join(&code, None, "Bob").unwrap();
         let cat = lobbies.join(&code, None, "Cat").unwrap();
@@ -506,10 +556,10 @@ mod tests {
         assert_eq!(lobbies.join(&code, None, " ann  LEE "), taken);
         let bob = lobbies.join(&code, None, "Bob").unwrap();
         assert_eq!(
-            lobbies.rename(&code, &bob, "ANN LEE"),
+            lobbies.rename(&code, Some(&bob), "ANN LEE"),
             Err(LobbyError::NameTaken)
         );
-        lobbies.rename(&code, &ann, "ann lee").unwrap();
+        lobbies.rename(&code, Some(&ann), "ann lee").unwrap();
         assert_eq!(names(&lobbies, &code), ["ann lee", "Bob"]);
     }
 
@@ -523,9 +573,9 @@ mod tests {
             assert_eq!(lobbies.create(&too_long).unwrap_err(), error);
             let (code, ann) = lobbies.create(&longest).unwrap();
             assert_eq!(lobbies.join(&code, None, &too_long), Err(error));
-            assert_eq!(lobbies.rename(&code, &ann, &too_long), Err(error));
+            assert_eq!(lobbies.rename(&code, Some(&ann), &too_long), Err(error));
             assert_eq!(names(&lobbies, &code), [longest.clone()]);
-            lobbies.rename(&code, &ann, "Ann").unwrap();
+            lobbies.rename(&code, Some(&ann), "Ann").unwrap();
             lobbies.join(&code, None, &longest).unwrap();
         }
         // Only the tidied name counts.
@@ -593,16 +643,16 @@ mod tests {
         let (code, ann) = lobbies.create("Ann").unwrap();
         let bob = lobbies.join(&code, None, "Bob").unwrap();
         assert_eq!(
-            lobbies.start(&code, &ann),
+            lobbies.start(&code, Some(&ann)),
             Err(LobbyError::NotEnoughPlayers)
         );
         lobbies.join(&code, None, "Cat").unwrap();
         assert_eq!(
-            lobbies.start(&code, &"stranger".into()),
+            lobbies.start(&code, Some(&"stranger".into())),
             Err(LobbyError::NotAPlayer)
         );
-        assert_eq!(lobbies.start(&code, &bob), Err(LobbyError::NotOwner));
-        lobbies.start(&code, &ann).unwrap();
+        assert_eq!(lobbies.start(&code, Some(&bob)), Err(LobbyError::NotOwner));
+        lobbies.start(&code, Some(&ann)).unwrap();
     }
 
     #[tokio::test(start_paused = true)]
@@ -611,7 +661,7 @@ mod tests {
         let (code, ids, mut connections) = three_players(&lobbies);
         connections.pop(); // Cat is away when the game starts.
         sleep(secs(10)).await;
-        lobbies.start(&code, &ids[0]).unwrap();
+        lobbies.start(&code, Some(&ids[0])).unwrap();
         drop(connections);
         sleep(secs(600)).await;
 
@@ -627,8 +677,8 @@ mod tests {
         let started = LobbyError::AlreadyStarted;
         assert_eq!(lobbies.view(&code, None), Ok(LobbyView::AlreadyStarted));
         assert_eq!(lobbies.join(&code, None, "Dan"), Err(started));
-        assert_eq!(lobbies.rename(&code, &ids[0], "Zed"), Err(started));
-        assert_eq!(lobbies.start(&code, &ids[0]), Err(started));
+        assert_eq!(lobbies.rename(&code, Some(&ids[0]), "Zed"), Err(started));
+        assert_eq!(lobbies.start(&code, Some(&ids[0])), Err(started));
     }
 
     #[tokio::test(start_paused = true)]
@@ -652,7 +702,7 @@ mod tests {
         let lobbies = Lobbies::default();
         let (code, [ann, bob, _], _connections) = three_players(&lobbies);
         let seat = gathering(&lobbies, &code, None).players[1].seat;
-        lobbies.kick(&code, &ann, seat).unwrap();
+        lobbies.kick(&code, Some(&ann), seat).unwrap();
         assert_eq!(names(&lobbies, &code), ["Ann", "Cat"]);
         let view = gathering(&lobbies, &code, Some(&bob));
         assert!(view.you_were_kicked && view.your_name.is_none());
@@ -661,7 +711,7 @@ mod tests {
         assert_eq!(names(&lobbies, &code), ["Ann", "Cat", "Bob"]);
         assert!(!gathering(&lobbies, &code, Some(&bob)).you_were_kicked);
         // A late click on the old seat must not hit the new one.
-        lobbies.kick(&code, &ann, seat).unwrap();
+        lobbies.kick(&code, Some(&ann), seat).unwrap();
         assert_eq!(names(&lobbies, &code), ["Ann", "Cat", "Bob"]);
     }
 
@@ -670,10 +720,10 @@ mod tests {
         let lobbies = Lobbies::default();
         let (code, [ann, bob, _], _connections) = three_players(&lobbies);
         let players = gathering(&lobbies, &code, None).players;
-        let kick = |id, player: usize| lobbies.kick(&code, id, players[player].seat);
+        let kick = |id, player: usize| lobbies.kick(&code, Some(id), players[player].seat);
         assert_eq!(kick(&bob, 2), Err(LobbyError::NotOwner));
         assert_eq!(kick(&ann, 0), Err(LobbyError::CannotKickYourself));
-        lobbies.start(&code, &ann).unwrap();
+        lobbies.start(&code, Some(&ann)).unwrap();
         assert_eq!(kick(&ann, 1), Err(LobbyError::AlreadyStarted));
     }
 
@@ -686,7 +736,7 @@ mod tests {
             watching.next().await,
             Some(LobbyView::Gathering(_))
         ));
-        lobbies.rename(&code, &ann, "Anna").unwrap();
+        lobbies.rename(&code, Some(&ann), "Anna").unwrap();
         match watching.next().await {
             Some(LobbyView::Gathering(view)) => assert_eq!(view.players[0].name, "Anna"),
             other => panic!("unexpected view {other:?}"),
@@ -721,6 +771,40 @@ mod tests {
         let created: Vec<_> = (0..6000).map(|_| lobbies.create("Ann").unwrap()).collect();
         for (code, id) in &created {
             assert!(gathering(&lobbies, code, Some(id)).your_name.is_some());
+        }
+    }
+
+    #[test]
+    fn a_code_is_four_letters_or_digits_in_any_case() {
+        for typed in ["ab1c", "AB1C", "aB1c"] {
+            assert_eq!(typed.parse::<LobbyCode>().unwrap().as_str(), "AB1C");
+        }
+        for typed in ["", "abc", "abcde", "ab c", "ab/c", "\u{e9}ab", "a\r\nb"] {
+            assert_eq!(typed.parse::<LobbyCode>(), Err(LobbyError::NoSuchLobby), "{typed:?}");
+        }
+        for _ in 0..100 {
+            let code = LobbyCode::random();
+            assert_eq!(code.as_str().parse(), Ok(code));
+        }
+    }
+
+    /// What is wrong with the lobby comes first, then with the visitor, then with what they ask.
+    #[tokio::test(start_paused = true)]
+    async fn only_players_can_act() {
+        let lobbies = Lobbies::default();
+        let (code, [ann, bob, _], _connections) = three_players(&lobbies);
+        let gone: LobbyCode = "GONE".parse().unwrap();
+        assert_eq!(lobbies.rename(&gone, None, ""), Err(LobbyError::NoSuchLobby));
+        assert_eq!(lobbies.start(&gone, None), Err(LobbyError::NoSuchLobby));
+        assert_eq!(lobbies.kick(&gone, None, 0), Err(LobbyError::NoSuchLobby));
+
+        let seat = gathering(&lobbies, &code, None).players[1].seat;
+        lobbies.kick(&code, Some(&ann), seat).unwrap();
+        for visitor in [None, Some(&bob)] {
+            let refused = Err(LobbyError::NotAPlayer);
+            assert_eq!(lobbies.rename(&code, visitor, "Ann"), refused);
+            assert_eq!(lobbies.start(&code, visitor), refused);
+            assert_eq!(lobbies.kick(&code, visitor, 0), refused);
         }
     }
 }

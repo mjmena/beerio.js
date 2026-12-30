@@ -1,27 +1,23 @@
-//! Routes and pages for Traitor Mode. The rules themselves live in `lobby`, and the page of a
-//! lobby that is still gathering in `lobby_page`.
+//! Routes and pages for Traitor Mode. The rules themselves live in `lobby`, the page of a lobby
+//! that is still gathering in `lobby_page`, and addresses and cookies in `visit`.
 
 use askama::Template;
 use axum::{
     extract::{Form, Path, Query, State},
-    http::{
-        header::{COOKIE, SET_COOKIE},
-        HeaderMap, StatusCode,
-    },
+    handler::Handler,
+    http::StatusCode,
     response::{IntoResponse, Redirect, Response},
-    routing::{get, post},
+    routing::{get, post, MethodRouter},
     Router,
 };
 use serde::Deserialize;
 
-use crate::app::encode;
 use crate::draw::Card;
-use crate::lobby::{LobbyError, LobbyView, PlayerId, LOBBY_LIFETIME};
+use crate::lobby::{LobbyCode, LobbyError, LobbyView};
 use crate::lobby_page::{self, DrawnFor, RejectedName};
 use crate::shell::{notice, page, Shell, Tab};
 use crate::state::AppState;
-
-const PLAYER_COOKIE: &str = "beerio_player";
+use crate::visit::{LobbyAddress, Visit};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -29,11 +25,17 @@ pub fn routes() -> Router<AppState> {
         .route("/traitor", get(find))
         .route("/traitor/create", get(setup).post(create))
         .route("/traitor/{code}", get(current_page))
-        .route("/traitor/{code}/join", get(join_link).post(join))
-        .route("/traitor/{code}/name", post(rename))
-        .route("/traitor/{code}/start", post(start))
-        .route("/traitor/{code}/kick/{seat}", post(kick))
+        .route("/traitor/{code}/join", action(join))
+        .route("/traitor/{code}/name", action(rename))
+        .route("/traitor/{code}/start", action(start))
+        .route("/traitor/{code}/kick/{seat}", action(kick))
         .route("/traitor/{code}/live", get(live))
+}
+
+/// Something to do in a lobby. When it is refused, its address stays in the address bar, so opening
+/// that must lead somewhere: to the lobby.
+fn action<H: Handler<T, AppState>, T: 'static>(handler: H) -> MethodRouter<AppState> {
+    post(handler).get(|visit: Visit| async move { visit.lobby.redirect() })
 }
 
 #[derive(Template)]
@@ -87,10 +89,13 @@ struct CodeForm {
 }
 
 /// Where the lobby code on the home page is sent.
-async fn find(Query(form): Query<CodeForm>) -> Redirect {
+async fn find(Query(form): Query<CodeForm>) -> Response {
     match form.code.trim() {
-        "" => Redirect::to("/traitor/create"),
-        code => to_lobby(&encode(&code.to_uppercase())),
+        "" => Redirect::to("/traitor/create").into_response(),
+        typed => match typed.parse::<LobbyCode>() {
+            Ok(code) => LobbyAddress { code }.redirect().into_response(),
+            Err(error) => error.into_response(),
+        },
     }
 }
 
@@ -107,63 +112,35 @@ async fn create(
     Form(form): Form<NameForm>,
 ) -> Response {
     match state.lobbies.create(&form.name) {
-        Ok((code, id)) => enter_lobby(&code, &id),
+        Ok((code, id)) => LobbyAddress { code }.enter(&id),
         Err(error) => setup_page(form.name, Some(error.to_string())),
     }
 }
 
-async fn join_link(Path(code): Path<String>) -> Redirect {
-    to_lobby(&code)
-}
-
-async fn join(
-    State(state): State<AppState>,
-    Path(code): Path<String>,
-    headers: HeaderMap,
-    Form(form): Form<NameForm>,
-) -> Response {
-    let current = player_id(&headers);
-    match state.lobbies.join(&code, current.as_ref(), &form.name) {
-        Ok(id) => enter_lobby(&code, &id),
-        Err(reason) => name_rejected(&state, code, headers, form.name, reason),
+async fn join(State(state): State<AppState>, visit: Visit, Form(form): Form<NameForm>) -> Response {
+    match state.lobbies.join(&visit.lobby.code, visit.visitor.as_ref(), &form.name) {
+        Ok(id) => visit.lobby.enter(&id),
+        Err(reason) => render_current(&state, visit, Some(RejectedName { name: form.name, reason })),
     }
 }
 
-async fn rename(
-    State(state): State<AppState>,
-    Path(code): Path<String>,
-    headers: HeaderMap,
-    Form(form): Form<NameForm>,
-) -> Response {
-    let Some(id) = player_id(&headers) else {
-        return LobbyError::NotAPlayer.into_response();
-    };
-    match state.lobbies.rename(&code, &id, &form.name) {
-        Ok(()) => to_lobby(&code).into_response(),
-        Err(reason) => name_rejected(&state, code, headers, form.name, reason),
+async fn rename(State(state): State<AppState>, visit: Visit, Form(form): Form<NameForm>) -> Response {
+    match state.lobbies.rename(&visit.lobby.code, visit.visitor.as_ref(), &form.name) {
+        Ok(()) => visit.lobby.redirect().into_response(),
+        Err(reason) => render_current(&state, visit, Some(RejectedName { name: form.name, reason })),
     }
 }
 
-async fn start(
-    State(state): State<AppState>,
-    Path(code): Path<String>,
-    headers: HeaderMap,
-) -> Response {
-    let Some(id) = player_id(&headers) else {
-        return LobbyError::NotAPlayer.into_response();
-    };
-    no_content(state.lobbies.start(&code, &id))
+async fn start(State(state): State<AppState>, visit: Visit) -> Response {
+    no_content(state.lobbies.start(&visit.lobby.code, visit.visitor.as_ref()))
 }
 
 async fn kick(
     State(state): State<AppState>,
-    Path((code, seat)): Path<(String, u32)>,
-    headers: HeaderMap,
+    visit: Visit,
+    Path((_, seat)): Path<(String, u32)>,
 ) -> Response {
-    let Some(id) = player_id(&headers) else {
-        return LobbyError::NotAPlayer.into_response();
-    };
-    no_content(state.lobbies.kick(&code, &id, seat))
+    no_content(state.lobbies.kick(&visit.lobby.code, visit.visitor.as_ref(), seat))
 }
 
 /// The outcome shows up through the live connection, so success says nothing.
@@ -174,40 +151,25 @@ fn no_content(result: Result<(), LobbyError>) -> Response {
     }
 }
 
-async fn current_page(
-    State(state): State<AppState>,
-    Path(code): Path<String>,
-    headers: HeaderMap,
-) -> Response {
-    render_current(&state, code, headers, None)
+async fn current_page(State(state): State<AppState>, visit: Visit) -> Response {
+    render_current(&state, visit, None)
 }
 
-async fn live(
-    State(state): State<AppState>,
-    Path(code): Path<String>,
-    Query(page): Query<DrawnFor>,
-    headers: HeaderMap,
-) -> Response {
-    match state.lobbies.connect(&code, player_id(&headers).as_ref()) {
-        Ok(connection) => lobby_page::follow(code, page, Some(connection)),
-        Err(LobbyError::NoSuchLobby) => lobby_page::follow(code, page, None),
-        Err(error) => error.into_response(),
-    }
+async fn live(State(state): State<AppState>, visit: Visit, Query(page): Query<DrawnFor>) -> Response {
+    // Only fails when the lobby is gone.
+    let connection = state.lobbies.connect(&visit.lobby.code, visit.visitor.as_ref()).ok();
+    lobby_page::follow(visit.lobby, page, connection)
 }
 
-/// The right page for this person at this moment: lobby, role or closed.
-fn render_current(
-    state: &AppState,
-    code: String,
-    headers: HeaderMap,
-    rejected: Option<RejectedName>,
-) -> Response {
-    let view = match state.lobbies.view(&code, player_id(&headers).as_ref()) {
+/// The right page for this person at this moment: lobby, role or closed. Only a gathering lobby
+/// has a use for a `rejected` name.
+fn render_current(state: &AppState, visit: Visit, rejected: Option<RejectedName>) -> Response {
+    let view = match state.lobbies.view(&visit.lobby.code, visit.visitor.as_ref()) {
         Ok(view) => view,
         Err(error) => return error.into_response(),
     };
     match view {
-        LobbyView::Gathering(lobby) => lobby_page::show(code, lobby, rejected),
+        LobbyView::Gathering(lobby) => lobby_page::show(visit.lobby, lobby, rejected),
         LobbyView::Playing {
             name,
             is_traitor,
@@ -222,60 +184,23 @@ fn render_current(
     }
 }
 
-/// Shows the form again when the name was at fault, else whatever page now applies.
-fn name_rejected(
-    state: &AppState,
-    code: String,
-    headers: HeaderMap,
-    name: String,
-    reason: LobbyError,
-) -> Response {
-    let rejected = matches!(
-        reason,
-        LobbyError::NameEmpty | LobbyError::NameTooLong | LobbyError::NameTaken
-    )
-    .then_some(RejectedName { name, reason });
-    render_current(state, code, headers, rejected)
-}
-
-fn to_lobby(code: &str) -> Redirect {
-    Redirect::to(&format!("/traitor/{code}"))
-}
-
-/// Sends a player to the lobby with their identity in a cookie for it alone.
-fn enter_lobby(code: &str, id: &PlayerId) -> Response {
-    let cookie = format!(
-        "{PLAYER_COOKIE}={}; Path=/traitor/{code}; Max-Age={}; HttpOnly; SameSite=Lax",
-        id.as_str(),
-        LOBBY_LIFETIME.as_secs()
-    );
-    ([(SET_COOKIE, cookie)], to_lobby(code)).into_response()
-}
-
-fn player_id(headers: &HeaderMap) -> Option<PlayerId> {
-    headers
-        .get_all(COOKIE)
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|cookies| cookies.split(';'))
-        .filter_map(|cookie| cookie.trim().split_once('='))
-        .find(|(name, _)| *name == PLAYER_COOKIE)
-        .map(|(_, id)| id.into())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::app::tests::{app, check_frame, drawn_on, page_at};
     use axum::{
         body::{to_bytes, Body},
-        http::{header::LOCATION, Request},
+        http::{
+            header::{COOKIE, LOCATION, SET_COOKIE},
+            Request,
+        },
     };
     use tower::ServiceExt;
 
     struct Browser {
         app: Router,
-        cookie: Option<String>,
+        /// Each with the path it is for.
+        cookies: Vec<(String, String)>,
     }
 
     struct Page {
@@ -288,7 +213,7 @@ mod tests {
         fn new(app: &Router) -> Self {
             Self {
                 app: app.clone(),
-                cookie: None,
+                cookies: vec![],
             }
         }
 
@@ -297,15 +222,20 @@ mod tests {
                 .method(method)
                 .uri(path)
                 .header("content-type", "application/x-www-form-urlencoded");
-            if let Some(cookie) = &self.cookie {
-                request = request.header(COOKIE, format!("other=1; {cookie}"));
+            let address = path.split('?').next().unwrap();
+            for (scope, cookie) in &self.cookies {
+                if address.strip_prefix(scope).is_some_and(|rest| rest.is_empty() || rest.starts_with('/')) {
+                    request = request.header(COOKIE, format!("other=1; {cookie}"));
+                }
             }
             let request = request.body(Body::from(form.to_string())).unwrap();
             let response = self.app.clone().oneshot(request).await.unwrap();
             if let Some(cookie) = response.headers().get(SET_COOKIE) {
                 let cookie = cookie.to_str().unwrap();
                 assert!(cookie.contains("HttpOnly"));
-                self.cookie = Some(cookie.split(';').next().unwrap().to_string());
+                let scope = cookie.split("; Path=").nth(1).unwrap().split(';').next().unwrap();
+                self.cookies.retain(|(path, _)| path != scope);
+                self.cookies.push((scope.to_string(), cookie.split(';').next().unwrap().to_string()));
             }
             response
         }
@@ -462,5 +392,105 @@ mod tests {
         let page = ann.page("GET", "/traitor/GONE", "").await;
         assert_eq!(page.status, StatusCode::NOT_FOUND);
         assert!(page.body.contains("Lobby not found"));
+    }
+
+    /// Where forms are sent. Players end up at these addresses when something is refused.
+    const ACTIONS: [&str; 4] = ["join", "name", "start", "kick/1"];
+
+    #[tokio::test]
+    async fn visiting_the_address_of_an_action_leads_to_the_lobby() {
+        let app = app();
+        let mut ann = Browser::new(&app);
+        let lobby = ann.create("name=Ann").await;
+        for action in ACTIONS {
+            let page = ann.page("GET", &format!("{lobby}/{action}"), "").await;
+            assert!(page.status.is_redirection(), "{action}: {}", page.status);
+            assert_eq!(page.location.as_deref(), Some(lobby.as_str()), "{action}");
+        }
+    }
+
+    #[tokio::test]
+    async fn any_letter_case_leads_to_the_lobby() {
+        let app = app();
+        let mut ann = Browser::new(&app);
+        // Until a code has a letter in it, which one of digits alone would not.
+        let lobby = loop {
+            let lobby = ann.create("name=Ann").await;
+            if lobby[9..].contains(char::is_alphabetic) {
+                break lobby;
+            }
+        };
+        let typed = lobby.to_lowercase();
+        for path in [typed.clone(), format!("{typed}/join"), format!("{typed}/name")] {
+            let page = ann.page("GET", &path, "").await;
+            assert!(page.status.is_redirection(), "{path}: {}", page.status);
+            assert_eq!(page.location.as_deref(), Some(lobby.as_str()), "{path}");
+        }
+        assert!(ann.page("GET", &lobby, "").await.body.contains(r#"value="Ann""#));
+    }
+
+    #[tokio::test]
+    async fn what_cannot_be_a_lobby_code_is_not_found() {
+        let mut ann = Browser::new(&app());
+        for code in ["A%0D%0AB", "A%2FB", "ABC", "ABCDE", "%C3%89ABC", "%FF", "GONE"] {
+            for path in ["", "/live?joined=true"] {
+                if (code, path) == ("GONE", "/live?joined=true") {
+                    continue; // The page of a lobby that is gone is told to reload.
+                }
+                let page = ann.page("GET", &format!("/traitor/{code}{path}"), "").await;
+                assert_eq!(page.status, StatusCode::NOT_FOUND, "{code}{path}");
+                assert!(page.body.contains("Lobby not found"), "{code}{path}");
+            }
+            for action in ACTIONS {
+                let page = ann.page("POST", &format!("/traitor/{code}/{action}"), "name=Ann").await;
+                assert_eq!(page.status, StatusCode::NOT_FOUND, "{code}/{action}");
+                assert!(page.body.contains("Lobby not found"), "{code}/{action}");
+            }
+        }
+    }
+
+    /// It makes no difference whether the browser has a cookie the lobby does not know, or none.
+    #[tokio::test]
+    async fn someone_who_is_not_in_the_lobby_cannot_act_in_it() {
+        let app = app();
+        let [mut ann, mut kicked, mut stranger] = [(); 3].map(|_| Browser::new(&app));
+        let lobby = ann.create("name=Ann").await;
+        kicked.page("POST", &format!("{lobby}/join"), "name=Bob").await;
+        ann.page("POST", &format!("{lobby}/kick/1"), "").await;
+
+        for (browser, notice) in [
+            (&mut kicked, "The owner removed you. You can join again."),
+            (&mut stranger, "You are not in this lobby"),
+        ] {
+            // Ann's name is taken, but that is not what is wrong.
+            for name in ["Zed", "Ann"] {
+                let page = browser.page("POST", &format!("{lobby}/name"), &format!("name={name}")).await;
+                assert_eq!(page.status, StatusCode::OK);
+                assert!(page.body.contains(&format!(r#"action="{lobby}/join""#)), "{notice}");
+                assert!(page.body.contains(&format!(r#"value="{name}""#)), "{notice}");
+                assert!(page.body.contains(notice), "{notice}");
+            }
+            for action in ["start", "kick/0"] {
+                let page = browser.page("POST", &format!("{lobby}/{action}"), "").await;
+                assert_eq!(page.status, StatusCode::FORBIDDEN, "{action}");
+                assert!(page.body.contains("You are not in this lobby"), "{action}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn one_person_can_be_in_two_lobbies() {
+        let app = app();
+        let [mut ann, mut bob] = [(); 2].map(|_| Browser::new(&app));
+        let own = ann.create("name=Ann").await;
+        let other = bob.create("name=Bob").await;
+        ann.page("POST", &format!("{other}/join"), "name=Annie").await;
+        for (lobby, name) in [(&own, "Ann"), (&other, "Annie")] {
+            let page = ann.page("GET", lobby, "").await.body;
+            assert!(page.contains(&format!(r#"value="{name}""#)), "{name}");
+        }
+        ann.page("POST", &format!("{own}/name"), "name=Zed").await;
+        assert!(ann.page("GET", &own, "").await.body.contains(r#"value="Zed""#));
+        assert!(ann.page("GET", &other, "").await.body.contains(r#"value="Annie""#));
     }
 }
