@@ -188,6 +188,12 @@ h2 { font: 700 15px/1.2 var(--text); padding: 18px var(--gutter) 4px; max-width:
 .strip a { justify-self: start; padding: 8px 0; color: inherit; font-weight: 700; text-underline-offset: 3px; }
 .race-number { font-size: clamp(60px, 19vw, 100px); padding: 16px var(--gutter) 6px; max-width: 900px; margin: auto; }
 .race-number small { font: inherit; color: var(--quiet); }
+/* They share a colour, so without a gap the strip would look like part of the role */
+.role + .strip { margin-top: 6px; }
+/* In Traitor, the big button is for the role, so the owner's button goes here */
+.race-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px var(--gutter) 6px; max-width: 900px; margin: auto; }
+.race-head .race-number { font: 900 44px/1 var(--display); padding: 0; margin: 0; }
+.race-head button { min-height: 44px; padding: 0 18px; border: 0; border-radius: 99px; background: var(--ink); color: var(--paper); font: 900 25px/1 var(--display); cursor: pointer; touch-action: manipulation; }
 
 /* app.js adds this when the drawn missions would not all fit on screen */
 .tight .mission.open { padding: 10px var(--gutter) 12px; margin-block: 4px; }

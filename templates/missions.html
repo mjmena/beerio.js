@@ -20,6 +20,23 @@
     {% endif %}
 {% endmacro %}
 
+{# The drawn Grand Prix mission, folded up to leave room for its race. #}
+{% macro strip(missions, can_redraw) %}
+{% for m in missions.iter() %}{% if m.lit %}
+<details class="strip">
+  <summary><b>{{ m.name }}</b><small>Grand Prix rules</small></summary>
+  <div class="body">
+    {% call body(m) %}
+    {% if can_redraw %}<a href="/draw/coop" data-draw="/draw/coop">Draw a new Grand Prix mission</a>{% endif %}
+  </div>
+</details>
+{% endif %}{% endfor %}
+{% endmacro %}
+
+{% macro drawn(missions) %}
+{% for m in missions.iter() %}{% if m.lit %}{% call card(m) %}{% endif %}{% endfor %}
+{% endmacro %}
+
 {# A wall of mission names. Drawn ones are open and in colour; any other opens on tap. #}
 {% macro wall(missions) %}
 {% for m in missions.iter() %}

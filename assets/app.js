@@ -292,12 +292,15 @@ function followLobby(live) {
     events?.close();
     events = new EventSource(live.dataset.src);
     events.addEventListener('lobby', (e) => { live.innerHTML = e.data; });
-    // The game started, the lobby is gone, or this player joined or was kicked. Not
+    // The game started or went on to the next race, the lobby is gone, or this player joined or
+    // was kicked. Not
     // location.reload(), which would send a submitted name again.
     events.addEventListener('reload', (e) => {
       events.close();
       location.replace(e.data);
     });
+    // The lobby is gone, but players still need the role and mission on this page.
+    events.addEventListener('gone', () => events.close());
     // Browsers reconnect after a dropped connection, but give up on an error status, such as
     // the proxy's 502 while the server restarts.
     events.addEventListener('error', () => {

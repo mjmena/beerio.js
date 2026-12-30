@@ -15,7 +15,7 @@ use axum::{
 use serde::Deserialize;
 
 use crate::app::encode;
-use crate::draw::Card;
+use crate::draw::{Card, Coop, Race};
 use crate::lobby::{LobbyError, LobbyView, PlayerId, LOBBY_LIFETIME};
 use crate::lobby_page::{self, DrawnFor, RejectedName};
 use crate::shell::{notice, page, Shell, Tab};
@@ -33,6 +33,7 @@ pub fn routes() -> Router<AppState> {
         .route("/traitor/{code}/name", post(rename))
         .route("/traitor/{code}/start", post(start))
         .route("/traitor/{code}/kick/{seat}", post(kick))
+        .route("/traitor/{code}/race/{number}", post(go_to_race))
         .route("/traitor/{code}/live", get(live))
 }
 
@@ -50,8 +51,11 @@ struct RoleTemplate {
     shell: Shell,
     is_traitor: bool,
     player_name: String,
-    /// The Grand Prix mission, and the race mission if it brings one.
+    code: String,
+    is_owner: bool,
     missions: Vec<Card>,
+    /// Only when the Grand Prix mission brings race missions.
+    race: Option<Race>,
 }
 
 #[derive(Template)]
@@ -71,6 +75,7 @@ impl IntoResponse for LobbyError {
             Self::NoSuchLobby => StatusCode::NOT_FOUND,
             Self::NotAPlayer | Self::NotOwner => StatusCode::FORBIDDEN,
             Self::AlreadyStarted
+            | Self::NotStarted
             | Self::NotEnoughPlayers
             | Self::NameTaken
             | Self::CannotKickYourself => StatusCode::CONFLICT,
@@ -166,6 +171,17 @@ async fn kick(
     no_content(state.lobbies.kick(&code, &id, seat))
 }
 
+async fn go_to_race(
+    State(state): State<AppState>,
+    Path((code, number)): Path<(String, usize)>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(id) = player_id(&headers) else {
+        return LobbyError::NotAPlayer.into_response();
+    };
+    no_content(state.lobbies.go_to_race(&code, &id, number))
+}
+
 /// The outcome shows up through the live connection, so success says nothing.
 fn no_content(result: Result<(), LobbyError>) -> Response {
     match result {
@@ -211,13 +227,22 @@ fn render_current(
         LobbyView::Playing {
             name,
             is_traitor,
+            is_owner,
             seed,
-        } => page(RoleTemplate {
-            is_traitor,
-            player_name: name,
-            missions: state.missions.traitor(&seed),
-            shell: Shell::seeded(Tab::Traitor, seed),
-        }),
+            race: number,
+        } => {
+            // The same draw as in co-op.
+            let Coop { grand_prix, race } = state.missions.coop(&seed, number);
+            page(RoleTemplate {
+                shell: Shell::seeded(Tab::Traitor, seed).at_race(race.as_ref().map(|r| r.number)),
+                is_traitor,
+                player_name: name,
+                code,
+                is_owner,
+                missions: grand_prix,
+                race,
+            })
+        }
         LobbyView::AlreadyStarted => page(ClosedTemplate { shell: Shell::new(Tab::Traitor) }),
     }
 }
@@ -376,12 +401,42 @@ mod tests {
             for player in &mut players {
                 let role = player.page("GET", &lobby, "").await.body;
                 let seed = check_frame("role", &role, "Traitor", "traitor").await;
-                let mission = drawn_on(&role);
-                assert_eq!(mission.len(), 2);
-                assert_eq!(mission, drawn_on(&page_at(&format!("/{seed}/coop")).await));
+                assert!(role.contains("<summary><b>Relay</b>"));
+                let coop = page_at(&format!("/{seed}/coop")).await;
+                assert_eq!(drawn_on(&role), drawn_on(&coop)[1..]);
                 seeds.push(seed);
             }
             assert!(seeds.iter().all(|seed| *seed == seeds[0]), "{seeds:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_owner_leads_everyone_to_the_next_race() {
+        let app = app();
+        let [mut ann, mut bob, mut cat] = [(); 3].map(|_| Browser::new(&app));
+        let lobby = ann.create("name=Ann").await;
+        for (browser, name) in [(&mut bob, "Bob"), (&mut cat, "Cat")] {
+            browser.page("POST", &format!("{lobby}/join"), &format!("name={name}")).await;
+        }
+        ann.page("POST", &format!("{lobby}/start"), "").await;
+        for number in 1..=4 {
+            let next = format!("{lobby}/race/{}", number + 1);
+            let owner = ann.page("GET", &lobby, "").await.body;
+            assert_eq!(owner.contains(&format!("action=\"{next}\"")), number < 4);
+            let role = bob.page("GET", &lobby, "").await.body;
+            assert!(role.contains(&format!("Race {number} <small>of 4</small>")));
+            assert!(role.contains(&format!("{lobby}/live?race={number}\"")));
+            assert!(!role.contains("/race/"));
+            // The link to Co-op shows the same race.
+            let seed = check_frame("role", &role, "Traitor", "traitor").await;
+            let link = format!("/{seed}/coop?race={number}");
+            assert!(role.contains(&link));
+            assert_eq!(drawn_on(&role), drawn_on(&page_at(&link).await)[1..]);
+
+            if number < 4 {
+                assert_eq!(bob.page("POST", &next, "").await.status, StatusCode::FORBIDDEN);
+                assert_eq!(ann.page("POST", &next, "").await.status, StatusCode::NO_CONTENT);
+            }
         }
     }
 

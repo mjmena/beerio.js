@@ -1,6 +1,6 @@
 //! Follows the live lobby page.
 
-use super::{wait_until, with_browsers, Server};
+use super::{wait_until, with_browsers, with_browsers_and_missions, Server};
 use fantoccini::{Client, Locator};
 use serde_json::json;
 use std::time::Duration;
@@ -66,6 +66,55 @@ async fn starting_the_game_shows_every_player_their_role() {
             wait_until(browser, "return document.querySelector('#role') !== null").await;
             assert_eq!(browser.current_url().await.unwrap().as_str(), lobby);
         }
+    })
+    .await;
+}
+
+/// Every co-op draw brings a race mission for each of two races.
+fn missions() -> serde_json::Value {
+    let named = |name: &str| json!({ "name": name, "description": "" });
+    json!({
+        "missions": [named("Fruit"), named("Kit")],
+        "coop_granprix": [{
+            "name": "Relay",
+            "description": "",
+            "extras": [{ "type": "random", "pick": "race_mission", "races": 2 }],
+        }],
+        "coop_race": [named("Hands"), named("Feet")],
+    })
+}
+
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn the_owner_moves_every_phone_on_to_the_next_race() {
+    with_browsers_and_missions(missions(), |mut server, [ann, bob, cat]| async move {
+        let lobby = create(&server, &ann, "Ann").await;
+        join(&bob, &lobby, "Bob").await;
+        join(&cat, &lobby, "Cat").await;
+        wait_for_players(&ann, &["Ann", "Bob", "Cat"]).await;
+        click(&ann, "form[action$='/start'] button").await;
+        for browser in [&ann, &bob, &cat] {
+            wait_for_text(browser, "Race 1 of 2").await;
+        }
+        assert!(bob.find(Locator::Css(".race-head button")).await.is_err());
+        click(&ann, ".race-head button").await;
+        for browser in [&ann, &bob, &cat] {
+            wait_for_text(browser, "Race 2 of 2").await;
+        }
+
+        // Losing the lobby takes nobody's role or mission away.
+        let closed = "return window.sawGone === true";
+        bob.execute(
+            "const live = new EventSource(document.querySelector('#live').dataset.src);
+            live.addEventListener('gone', () => { live.close(); window.sawGone = true; });",
+            vec![],
+        )
+        .await
+        .unwrap();
+        server.restart().await;
+        wait_until(&bob, closed).await;
+        sleep(Duration::from_secs(4)).await;
+        wait_for_text(&bob, "Race 2 of 2").await;
     })
     .await;
 }

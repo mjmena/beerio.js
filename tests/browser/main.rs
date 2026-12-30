@@ -93,11 +93,30 @@ where
     run(env!("CARGO_MANIFEST_DIR").into(), json!({}), test).await;
 }
 
+/// Like `with_browsers`, with a server that has these missions.
+async fn with_browsers_and_missions<const N: usize, F>(
+    missions: Value,
+    test: impl FnOnce(Server, [Client; N]) -> F,
+) where
+    F: Future<Output = ()> + Send + 'static,
+{
+    let folder = folder_with(missions);
+    run(folder.0.clone(), json!({}), test).await;
+}
+
 /// Runs a test with one browser the size of a small phone, and a server with these missions.
 async fn with_phone<F>(missions: Value, test: impl FnOnce(Server, Client) -> F)
 where
     F: Future<Output = ()> + Send + 'static,
 {
+    let folder = folder_with(missions);
+    let screen = json!({ "width": 375, "height": 667, "pixelRatio": 1.0, "touch": true });
+    let phone = json!({ "mobileEmulation": { "deviceMetrics": screen } });
+    run(folder.0.clone(), phone, |server, [browser]| test(server, browser)).await;
+}
+
+/// What the server needs in its working directory.
+fn folder_with(missions: Value) -> Folder {
     static COUNT: AtomicUsize = AtomicUsize::new(0);
     let count = COUNT.fetch_add(1, Ordering::Relaxed);
     let name = format!("missions-{}-{count}", std::process::id());
@@ -107,10 +126,7 @@ where
     fs::create_dir(&folder.0).unwrap();
     fs::write(folder.0.join("missions.json"), missions.to_string()).unwrap();
     symlink(concat!(env!("CARGO_MANIFEST_DIR"), "/assets"), folder.0.join("assets")).unwrap();
-
-    let screen = json!({ "width": 375, "height": 667, "pixelRatio": 1.0, "touch": true });
-    let phone = json!({ "mobileEmulation": { "deviceMetrics": screen } });
-    run(folder.0.clone(), phone, |server, [browser]| test(server, browser)).await;
+    folder
 }
 
 /// Closes the browsers even when the test fails.

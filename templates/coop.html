@@ -9,17 +9,9 @@
 {# Before the reveal, this page looks like any other co-op draw. #}
 <div class="wall" data-until-reveal>{% call missions_ui::wall(missions) %}</div>
 <section data-secret>
-  {% for m in missions.iter() %}{% if m.lit %}
-  <details class="strip">
-    <summary><b>{{ m.name }}</b><small>Grand Prix rules</small></summary>
-    <div class="body">
-      {% call missions_ui::body(m) %}
-      <a href="/draw/coop" data-draw="/draw/coop">Draw a new Grand Prix mission</a>
-    </div>
-  </details>
-  {% endif %}{% endfor %}
+  {% call missions_ui::strip(missions, true) %}
   <h1 class="race-number">Race {{ race.number }} <small>of {{ race.of }}</small></h1>
-  <div class="wall">{% for m in race.missions.iter() %}{% if m.lit %}{% call missions_ui::card(m) %}{% endif %}{% endfor %}</div>
+  <div class="wall">{% call missions_ui::drawn(race.missions) %}</div>
   <div class="wall">{% for m in race.missions.iter() %}{% if !m.lit %}{% call missions_ui::card(m) %}{% endif %}{% endfor %}</div>
 </section>
 {% endmatch %}

@@ -46,6 +46,7 @@ pub enum LobbyError {
     NotOwner,
     CannotKickYourself,
     AlreadyStarted,
+    NotStarted,
     NotEnoughPlayers,
     NameEmpty,
     NameTooLong,
@@ -60,6 +61,7 @@ impl fmt::Display for LobbyError {
             Self::NotOwner => "Only the owner can do that",
             Self::CannotKickYourself => "You cannot kick yourself",
             Self::AlreadyStarted => "This game has already started",
+            Self::NotStarted => "This game has not started yet",
             Self::NotEnoughPlayers => "Not enough players",
             Self::NameEmpty => "Enter a name",
             Self::NameTooLong => "That name is too long. Use at most 20 characters.",
@@ -76,7 +78,10 @@ pub enum LobbyView {
     Playing {
         name: String,
         is_traitor: bool,
+        is_owner: bool,
         seed: String,
+        /// The race of the Grand Prix that everyone is on, counted from 1.
+        race: usize,
     },
     /// The game has started without the viewer.
     AlreadyStarted,
@@ -122,6 +127,7 @@ struct Lobby {
     /// Set when the game starts.
     traitor: Option<PlayerId>,
     seed: String,
+    race: usize,
     changes: watch::Sender<()>,
 }
 
@@ -192,7 +198,9 @@ impl Lobby {
                 Some(player) => LobbyView::Playing {
                     name: player.name.clone(),
                     is_traitor: player.id == *traitor,
+                    is_owner: self.owner() == Some(&player.id),
                     seed: self.seed.clone(),
+                    race: self.race,
                 },
                 None => LobbyView::AlreadyStarted,
             };
@@ -232,6 +240,7 @@ impl Lobbies {
             kicked: Vec::new(),
             traitor: None,
             seed: rand::thread_rng().gen::<u32>().to_string(),
+            race: 1,
             changes: watch::Sender::new(()),
         };
         let id = lobby.add_player(name);
@@ -321,6 +330,22 @@ impl Lobbies {
             let pick = rand::thread_rng().gen_range(0..lobby.players.len());
             lobby.traitor = Some(lobby.players[pick].id.clone());
             lobby.announce();
+            Ok(())
+        })
+    }
+
+    /// Lets the owner move everyone on to a race. Only the next one: a second tap on the same
+    /// button must not skip a race.
+    pub fn go_to_race(&self, code: &str, id: &PlayerId, race: usize) -> Result<(), LobbyError> {
+        self.with_lobby(code, |lobby| {
+            lobby.check_owner(id)?;
+            if lobby.traitor.is_none() {
+                return Err(LobbyError::NotStarted);
+            }
+            if race == lobby.race + 1 {
+                lobby.race = race;
+                lobby.announce();
+            }
             Ok(())
         })
     }
@@ -629,6 +654,25 @@ mod tests {
         assert_eq!(lobbies.join(&code, None, "Dan"), Err(started));
         assert_eq!(lobbies.rename(&code, &ids[0], "Zed"), Err(started));
         assert_eq!(lobbies.start(&code, &ids[0]), Err(started));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_owner_moves_everyone_on_one_race_at_a_time() {
+        let lobbies = Lobbies::default();
+        let (code, [ann, bob, _], mut connections) = three_players(&lobbies);
+        assert_eq!(lobbies.go_to_race(&code, &ann, 2), Err(LobbyError::NotStarted));
+        lobbies.start(&code, &ann).unwrap();
+        assert_eq!(lobbies.go_to_race(&code, &bob, 2), Err(LobbyError::NotOwner));
+        let race = |view: LobbyView| match view {
+            LobbyView::Playing { race, .. } => race,
+            other => panic!("not playing: {other:?}"),
+        };
+        connections[1].next().await; // The first call never waits.
+        for (asked, now) in [(1, 1), (3, 1), (2, 2), (2, 2), (3, 3)] {
+            lobbies.go_to_race(&code, &ann, asked).unwrap();
+            assert_eq!(race(lobbies.view(&code, Some(&bob)).unwrap()), now);
+        }
+        assert_eq!(race(connections[1].next().await.unwrap()), 3);
     }
 
     #[tokio::test(start_paused = true)]
