@@ -135,14 +135,23 @@ $('#draw')?.addEventListener('click', () => {
 
 const live = $('#live');
 if (live) {
-  const events = new EventSource(live.dataset.src);
-  events.addEventListener('lobby', (e) => { live.innerHTML = e.data; });
-  // The game started, or this player joined or was kicked: a different page applies now.
-  // Not location.reload(), which would send a submitted name again.
-  events.addEventListener('reload', () => {
-    events.close();
-    location.replace($('#copy').dataset.path);
-  });
+  let events;
+  const connect = () => {
+    events = new EventSource(live.dataset.src);
+    events.addEventListener('lobby', (e) => { live.innerHTML = e.data; });
+    // The game started, the lobby is gone, or this player joined or was kicked: a different
+    // page applies now. Not location.reload(), which would send a submitted name again.
+    events.addEventListener('reload', () => {
+      events.close();
+      location.replace($('#copy').dataset.path);
+    });
+    // Browsers reconnect after a dropped connection, but give up on an error status, such as
+    // the proxy's 502 while the server restarts.
+    events.addEventListener('error', () => {
+      if (events.readyState === EventSource.CLOSED) setTimeout(connect, 3000);
+    });
+  };
+  connect();
 
   // Browsers may keep a page for the back button with its live connection still open.
   // Close it on the way out, and start afresh on return.
