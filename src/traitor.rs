@@ -219,6 +219,11 @@ async fn live(
 ) -> Response {
     let connection = match state.lobbies.connect(&code, player_id(&headers).as_ref()) {
         Ok(connection) => connection,
+        // Browsers give up on an error status without telling the page why.
+        Err(LobbyError::NoSuchLobby) => {
+            let events = stream::iter([Ok::<_, Infallible>(reload_event())]);
+            return Sse::new(events).into_response();
+        }
         Err(error) => return error.into_response(),
     };
     let events = stream::unfold(connection, move |mut connection| {
@@ -227,8 +232,7 @@ async fn live(
             let view = connection.next().await?;
             let event = match render_live(code, query.joined, view) {
                 Some(html) => Event::default().event("lobby").data(html),
-                // Browsers drop events without data.
-                None => Event::default().event("reload").data("now"),
+                None => reload_event(),
             };
             Some((Ok::<_, Infallible>(event), connection))
         }
@@ -236,6 +240,12 @@ async fn live(
     let sse = Sse::new(events).keep_alive(KeepAlive::default());
     // Tells nginx to pass each change on at once.
     ([("x-accel-buffering", "no")], sse).into_response()
+}
+
+/// Sends the page to the lobby's own address, which shows whatever now applies.
+fn reload_event() -> Event {
+    // Browsers drop events without data.
+    Event::default().event("reload").data("now")
 }
 
 /// The live part of the page, or `None` when the page around it is out of date.
@@ -505,6 +515,17 @@ mod tests {
             .unwrap();
         // Browsers ignore an event whose data is empty.
         assert_eq!(chunk, "event: reload\ndata: now\n\n");
+    }
+
+    #[tokio::test]
+    async fn a_page_whose_lobby_is_gone_is_told_to_reload() {
+        let mut ann = Browser::new(&app());
+        let live = ann.page("GET", "/traitor/GONE/live?joined=true", "").await;
+        assert_eq!(live.status, StatusCode::OK);
+        assert_eq!(live.body, "event: reload\ndata: now\n\n");
+        let page = ann.page("GET", "/traitor/GONE", "").await;
+        assert_eq!(page.status, StatusCode::NOT_FOUND);
+        assert!(page.body.contains("Lobby not found"));
     }
 
     #[test]
