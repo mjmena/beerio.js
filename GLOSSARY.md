@@ -18,7 +18,7 @@ A co-op mission that lasts a single race.
 _Avoid_: Nested mission, single, co-op single
 
 **Extra**:
-Something a mission comes with besides its rules: a random item, a random loadout, a random race number or a checklist of items. A mission has at most one. A race mission that a Grand Prix mission brings is not an extra.
+Something a mission comes with besides its rules: a random item, loadout or number, a race mission, or a checklist of items. A mission can have several, but only a Grand Prix mission can bring a race mission, and only one.
 _Avoid_: Bonus, add-on
 
 **Seed**:

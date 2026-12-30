@@ -34,7 +34,9 @@
     {
       "name": "Randomizer",
       "description": "Use this random loadout:",
-      "needs_random_loadout": true
+      "extras": [
+        { "type": "random", "pick": "loadout" }
+      ]
     },
     {
       "name": "Sheep",
@@ -68,7 +70,9 @@
     {
       "name": "Picky Drinker",
       "description": "You can only drink while holding this random item:",
-      "needs_random_item": true
+      "extras": [
+        { "type": "random", "pick": "item" }
+      ]
     },
     {
       "name": "TheOddOne",
@@ -91,7 +95,9 @@
     {
       "name": "Tavern Brawler",
       "description": "This random race number is the only race you can drink your entire beer:",
-      "needs_random_number": 4
+      "extras": [
+        { "type": "random", "pick": "number", "min": 1, "max": 4, "text": "Race {}" }
+      ]
     },
     {
       "name": "Masochist",
@@ -170,7 +176,9 @@
       "details": [
         "You lose if you fail *half or more* of these challenges."
       ],
-      "needs_race_mission": true
+      "extras": [
+        { "type": "random", "pick": "race_mission" }
+      ]
     },
     {
       "name": "Mimicry",
@@ -179,7 +187,9 @@
         "For the first half of the races, attempt a single race mission.",
         "You lose if you fail *more than half* of the single race challenges"
       ],
-      "needs_race_mission": true
+      "extras": [
+        { "type": "random", "pick": "race_mission" }
+      ]
     },
     {
       "name": "Share in the Glory",
@@ -206,7 +216,15 @@
     {
       "name": "Jack of All Trades",
       "description": "Every item must be used at least once.",
-      "all_items": true
+      "extras": [
+        { "type": "checklist", "items": [
+          "coin", "banana", "triple_banana", "green_shell", "triple_green_shells",
+          "red_shell", "triple_red_shells", "mushroom", "triple_mushrooms", "golden_mushroom",
+          "super_star", "lightning", "bob-omb", "boo", "fire_flower",
+          "boomerang_flower", "piranha_plant", "bullet_bill", "spiny_shell", "super_horn",
+          "blooper", "crazy_eight"
+        ] }
+      ]
     },
     {
       "name": "Blue%",
@@ -249,7 +267,9 @@
     {
       "name": "Squad Goals",
       "description": "Every player must use the same random loadout.",
-      "needs_random_loadout": true
+      "extras": [
+        { "type": "random", "pick": "loadout" }
+      ]
     },
     {
       "name": "Budget Cuts",
@@ -322,7 +342,12 @@
     {
       "name": "Gacha Addict",
       "description": "Collect 4 of these 7 rare items:",
-      "needs_gacha_item_checklist": true
+      "extras": [
+        { "type": "checklist", "items": [
+          "bob-omb", "super_horn", "boomerang_flower", "fire_flower", "piranha_plant",
+          "boo", "crazy_eight"
+        ] }
+      ]
     },
     {
       "name": "Hivemind",

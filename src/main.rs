@@ -13,7 +13,10 @@ async fn main() {
     tracing_subscriber::fmt::init();
 
     let missions = std::fs::read_to_string("missions.json").expect("Failed to read missions.json");
-    let missions = serde_json::from_str(&missions).expect("Failed to parse missions.json");
+    let missions = serde_json::from_str(&missions)
+        .map_err(|e| e.to_string())
+        .and_then(draw::Missions::new)
+        .unwrap_or_else(|e| panic!("Mistake in missions.json: {e}"));
 
     let port = port();
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port))

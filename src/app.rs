@@ -11,14 +11,13 @@ use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use tower_http::services::ServeDir;
 
 use crate::draw::{self, random_seed, Card, Coop, Missions, Sections, Thumb};
-use crate::model::MissionsData;
 use crate::shell::{page, Shell, Tab};
 use crate::state::AppState;
 use crate::traitor;
 
 /// Every route, ready to serve, with no lobbies yet. Assets are read from `assets` in the
 /// working directory.
-pub fn build(missions: MissionsData) -> Router {
+pub fn build(missions: Missions) -> Router {
     Router::new()
         .route("/", get(root))
         .route("/{seed}", get(seed_redirect))
@@ -28,7 +27,7 @@ pub fn build(missions: MissionsData) -> Router {
         .route("/all_missions", get(all_missions))
         .merge(traitor::routes())
         .nest_service("/assets", ServeDir::new("assets"))
-        .with_state(AppState::new(Missions::new(missions)))
+        .with_state(AppState::new(missions))
 }
 
 fn encode(text: &str) -> String {
@@ -108,7 +107,7 @@ pub mod tests {
 
     /// The whole app with a few made-up missions.
     pub fn app() -> Router {
-        build(made_up_missions())
+        build(Missions::new(made_up_missions()).unwrap())
     }
 
     async fn get(path: &str) -> Response {

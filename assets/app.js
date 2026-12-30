@@ -109,8 +109,9 @@ async function animateDraw() {
 // Item checklists: tap to tick. Kept for this tab, so a reload mid Grand Prix loses nothing.
 function startChecklist(list) {
   const items = [...list.querySelectorAll('button')];
-  const mission = list.closest('.mission').querySelector('.name').textContent;
-  const key = `ticked ${location.pathname} ${mission}`;
+  const mission = list.closest('.mission');
+  const number = [...mission.querySelectorAll('.checklist')].indexOf(list);
+  const key = `ticked ${location.pathname} ${mission.querySelector('.name').textContent} ${number}`;
   const ticked = () => items.filter((i) => i.getAttribute('aria-pressed') === 'true');
   const count = () => { list.nextElementSibling.querySelector('b').textContent = ticked().length; };
 
