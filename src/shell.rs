@@ -64,6 +64,11 @@ impl Shell {
         crate::prototype::variant()
     }
 
+    /// PROTOTYPE: variant A or one of its versions.
+    pub fn front_door(&self) -> bool {
+        self.variant().starts_with('A')
+    }
+
     /// PROTOTYPE
     pub fn label(&self) -> &'static str {
         match self.tab {

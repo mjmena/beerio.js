@@ -1,8 +1,9 @@
 {# PROTOTYPE: what stands above the page in variants A, B and C. #}
-{% if shell.variant() == "A" %}
+{% if shell.variant() == "A" || shell.front_door() && shell.is(crate::shell::Tab::Home) %}
 <nav class="slim">
   {% if shell.is(crate::shell::Tab::Home) %}<b>Beerio</b>{% else %}<a href="/"><span aria-hidden="true">←</span> Beerio</a>
   <b class="here">{{ shell.label() }}</b>{% endif %}
   {% include "prototype/theme_button.html" %}
 </nav>
+{% else if shell.front_door() %}{% include "prototype/nav_a.html" %}
 {% endif %}

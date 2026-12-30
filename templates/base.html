@@ -24,7 +24,7 @@
   {% if !shell.variant().is_empty() %}{% include "prototype/style.html" %}{% endif %}
 </head>
 
-<body class="{{ shell.class() }}{% if !shell.variant().is_empty() %} v{{ shell.variant() }}{% endif %}">
+<body class="{{ shell.class() }}{% if !shell.variant().is_empty() %} v{{ shell.variant() }}{% if shell.front_door() %} vA{% endif %}{% endif %}">
   {% if shell.variant().is_empty() || shell.variant() == "now" %}
   <nav class="tabs">
     <a href="/{{ shell.seed|urlencode_strict }}/solo"{% if shell.is(crate::shell::Tab::Solo) %} aria-current="page"{% endif %}>Solo</a>

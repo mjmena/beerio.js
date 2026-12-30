@@ -1,0 +1,26 @@
+{# PROTOTYPE: ways around the pages behind variant A's home page, instead of the back arrow. #}
+{% if shell.variant() == "A1" %}
+<nav class="strip">
+  <a class="strip-home" href="/" aria-label="Home">{% include "prototype/bars.html" %}</a>
+  <a class="solo-band" data-keep="/draw/solo" href="/{{ shell.seed|urlencode_strict }}/solo"{% if shell.is(crate::shell::Tab::Solo) %} aria-current="page"{% endif %}>Solo</a>
+  <a class="coop-band" data-keep="/draw/coop" href="/{{ shell.seed|urlencode_strict }}/coop"{% if shell.is(crate::shell::Tab::Coop) %} aria-current="page"{% endif %}>Co-op</a>
+  <a class="loadout-band" data-keep="/draw/randomizer" href="/{{ shell.seed|urlencode_strict }}/randomizer"{% if shell.is(crate::shell::Tab::Loadout) %} aria-current="page"{% endif %}>Loadout</a>
+  <a class="traitor-band" data-lobby href="/traitor/create"{% if shell.is(crate::shell::Tab::Traitor) %} aria-current="page"{% endif %}>Traitor</a>
+</nav>
+<div hidden>{% include "prototype/theme_button.html" %}</div>
+{% endif %}
+{% if shell.variant() == "A2" %}
+<button class="pull {{ shell.class() }}-pull" id="menu-open" type="button" aria-haspopup="dialog"><b>{{ shell.label() }}</b><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l8 8 8-8" fill="none" stroke="currentColor" stroke-width="3.5"/></svg></button>
+<dialog class="fold" id="menu" aria-label="Modes">
+  <div class="slim"><a href="/">Beerio</a>{% include "prototype/theme_button.html" %}<button id="menu-close" type="button" aria-label="Close"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16l8-8 8 8" fill="none" stroke="currentColor" stroke-width="3.5"/></svg></button></div>
+  <a class="band solo-band" data-keep="/draw/solo" href="/{{ shell.seed|urlencode_strict }}/solo"{% if shell.is(crate::shell::Tab::Solo) %} aria-current="page"{% endif %}><strong>Solo</strong><span>Two missions of your own</span></a>
+  <a class="band coop-band" data-keep="/draw/coop" href="/{{ shell.seed|urlencode_strict }}/coop"{% if shell.is(crate::shell::Tab::Coop) %} aria-current="page"{% endif %}><strong>Co-op</strong><span>One mission you all share</span></a>
+  <a class="band loadout-band" data-keep="/draw/randomizer" href="/{{ shell.seed|urlencode_strict }}/randomizer"{% if shell.is(crate::shell::Tab::Loadout) %} aria-current="page"{% endif %}><strong>Loadout</strong><span>A random racer, kart, wheels and glider</span></a>
+  <a class="band traitor-band" data-lobby href="/traitor/create"{% if shell.is(crate::shell::Tab::Traitor) %} aria-current="page"{% endif %}><strong>Traitor</strong><span>A shared mission, and one of you is sinking it</span></a>
+  <a class="band all-band" href="/all_missions"{% if shell.is(crate::shell::Tab::Everything) %} aria-current="page"{% endif %}><strong>Everything</strong></a>
+</dialog>
+{% endif %}
+{% if shell.variant() == "A3" %}
+<a class="menu-button" href="/" aria-label="Home">{% include "prototype/bars.html" %}</a>
+<div hidden>{% include "prototype/theme_button.html" %}</div>
+{% endif %}

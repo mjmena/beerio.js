@@ -1,8 +1,8 @@
 <div id="proto"><button aria-label="Previous design">←</button><span></span><button aria-label="Next design">→</button></div>
 <script>{
   // PROTOTYPE
-  const keys = ['now', 'A', 'B', 'C'];
-  const names = { now: 'Now: tabs on top', A: 'A: Front door', B: 'B: Thumb bar', C: 'C: The wall is home' };
+  const keys = ['A', 'A1', 'A2', 'A3'];
+  const names = { now: 'Now: tabs on top', A: 'A: Back arrow', A1: 'A1: Folded bands', A2: 'A2: Pull-down', A3: 'A3: Thumb button', B: 'B: Thumb bar', C: 'C: The wall is home' };
   const cur = '{{ shell.variant() }}';
   const url = new URL(location.href);
   if (url.pathname === '/' || url.searchParams.has('landing')) sessionStorage.setItem('protoLanding', '1');
@@ -39,12 +39,26 @@
     sessionStorage.setItem('justDrew', '1');
   }));
 
+  // Switching modes from inside keeps this seed, so going back finds the same draw.
+  // The first time, it is revealed on arrival.
+  document.querySelectorAll('[data-keep]').forEach((a) => a.addEventListener('click', (e) => {
+    if (a.hasAttribute('aria-current')) { e.preventDefault(); document.getElementById('menu')?.close(); return; }
+    const key = `revealed ${a.dataset.keep}`;
+    if (!sessionStorage.getItem(key)) sessionStorage.setItem('justDrew', '1');
+    sessionStorage.setItem(key, '1');
+  }));
+  // Traitor leads back to the lobby this player was in.
+  document.querySelectorAll('[data-lobby]').forEach((a) => {
+    a.href = sessionStorage.getItem('lobby') ?? a.getAttribute('href');
+  });
+
   // What the home page offers to carry on with.
   addEventListener('pagehide', () => {
     const lobby = location.pathname.match(/^\/traitor\/(?!create$)([^/]+)/)?.[1];
     const drawn = [...document.querySelectorAll('.mission.drawn .name, .parts .drawn figcaption')].map((n) => n.textContent);
     if (document.querySelector('.secret')) return;
     if (lobby && document.querySelector('#live, #role')) {
+      sessionStorage.setItem('lobby', `/traitor/${lobby}`);
       sessionStorage.setItem('last', JSON.stringify({ href: `/traitor/${lobby}`, mode: 'Traitor', what: `Lobby ${lobby}` }));
     } else if (!lobby && drawn.length) {
       sessionStorage.setItem('last', JSON.stringify({ href: location.pathname, mode: '{{ shell.label() }}', what: drawn.join(', ') }));

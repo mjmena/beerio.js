@@ -1,7 +1,8 @@
 //! PROTOTYPE, throwaway: how should players get around, and should there be a home page?
 //!
 //! Three navigation models next to the current one, on every existing page, switchable via
-//! `?variant=` (now, A, B, C). A cookie carries the choice across links. Debug builds only.
+//! `?variant=` (now, A, B, C). A won; A1, A2 and A3 replace its back arrow on the pages
+//! behind the home page. A cookie carries the choice across links. Debug builds only.
 
 use askama::Template;
 use axum::{
@@ -25,7 +26,7 @@ pub fn variant() -> &'static str {
 }
 
 fn known(key: &str) -> Option<&'static str> {
-    ["now", "A", "B", "C"].into_iter().find(|k| *k == key)
+    ["now", "A", "A1", "A2", "A3", "B", "C"].into_iter().find(|k| *k == key)
 }
 
 pub async fn layer(request: Request, next: Next) -> Response {
@@ -71,7 +72,7 @@ struct HomeC {
 pub async fn home(State(state): State<AppState>) -> Response {
     let sections = state.missions.everything(&random_seed());
     match variant() {
-        "A" => {
+        "A" | "A1" | "A2" | "A3" => {
             let count = sections.iter().map(|(_, cards)| cards.len()).sum();
             page(HomeA { shell: Shell::new(Tab::Home), count })
         }

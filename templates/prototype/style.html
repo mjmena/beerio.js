@@ -50,13 +50,42 @@
 .menu-button { all: unset; position: fixed; z-index: 5; bottom: var(--action-gap); left: calc(50% - min(100vw - 32px, 460px) / 2); width: 60px; height: 60px; border-radius: 99px; display: grid; place-items: center; cursor: pointer; background: var(--paper); color: var(--ink); box-shadow: inset 0 0 0 3px var(--ink), 0 0 0 5px var(--paper); }
 .menu-button:focus-visible { outline: 3px solid var(--coop); outline-offset: 3px; }
 .vC.home #menu-open { left: auto; right: calc(50% - min(100vw - 32px, 460px) / 2); }
-.vC .action { width: calc(var(--row) - 72px); left: calc(50% + 36px); font-size: 27px; }
+.vC .action, .vA3 .action { width: calc(var(--row) - 72px); left: calc(50% + 36px); font-size: 27px; }
 .menu { border: 0; padding: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; background: var(--paper); color: var(--ink); }
 .menu nav { position: absolute; left: 0; right: 0; bottom: calc(var(--action-gap) + 76px); display: flex; flex-direction: column; }
 .menu nav a { padding: 8px var(--gutter) 10px; font: 900 clamp(60px, min(21vw, 12dvh), 110px)/.86 var(--display); text-decoration: none; }
 .menu nav a[aria-current]::after { content: " ●"; font-size: .4em; vertical-align: middle; }
 .menu #theme { position: fixed; right: calc(50% - min(100vw - 32px, 460px) / 2); bottom: calc(var(--action-gap) + 8px); }
 .vB .parts, .vC .parts, .vA .parts { grid-auto-rows: min(34px, (100dvh - 236px) / 23); }
+
+/* A1: folded bands */
+.strip { position: sticky; top: 0; z-index: 4; display: flex; height: 50px; background: var(--paper); }
+.strip a { flex: 1 1 auto; display: grid; place-items: center; padding: 0 6px; font: 800 21px/1 var(--display); text-decoration: none; }
+.strip .strip-home { flex: 0 0 52px; }
+.strip a[aria-current] { flex-grow: 3; font-weight: 900; font-size: 32px; }
+.strip a:focus-visible { outline: 3px solid var(--ink); outline-offset: -4px; }
+
+/* A2: pull-down */
+.pull { all: unset; box-sizing: border-box; position: sticky; top: 0; z-index: 4; display: flex; align-items: center; justify-content: space-between; width: 100%; height: 52px; padding: 0 var(--gutter); cursor: pointer; font: 900 34px/1 var(--display); background: var(--ink); color: var(--paper); }
+.pull:focus-visible { outline: 3px solid var(--ink); outline-offset: -5px; }
+.solo-pull { background: var(--solo); color: var(--solo-ink); }
+.coop-pull { background: var(--coop); color: #fff; }
+.randomizer-pull { background: var(--loadout); color: var(--on-bright); }
+.traitor-pull { background: var(--traitor-band); color: #fff; }
+.fold { border: 0; padding: 0 0 var(--ph); width: 100vw; height: 100dvh; max-width: none; max-height: none; background: var(--paper); color: var(--ink); }
+.fold[open] { display: flex; flex-direction: column; }
+.fold .band.traitor-band { flex-flow: column nowrap; align-items: stretch; justify-content: center; gap: 0; }
+.fold .slim { flex: none; }
+.fold #menu-close { all: unset; cursor: pointer; display: grid; place-items: center; width: 44px; height: 44px; }
+.fold #menu-close:focus-visible { outline: 3px solid var(--ink); }
+.fold .band[aria-current] strong::after { content: " ●"; font-size: .4em; vertical-align: middle; }
+@media (prefers-reduced-motion: no-preference) {
+  .fold[open] { animation: unfold .22s ease-out; }
+  @keyframes unfold { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
+}
+
+/* A3: thumb button */
+.vA3:not(.home) main { padding-top: 8px; }
 
 /* The switcher: not part of any design */
 #proto { position: fixed; z-index: 999; bottom: 4px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; background: #000; color: #fff; border: 2px solid #fff; border-radius: 99px; font: 600 13px/1 system-ui, sans-serif; }
