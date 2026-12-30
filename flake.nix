@@ -57,7 +57,7 @@
         };
 
         # For the tests that need a browser, kept apart because it is a large download:
-        # nix develop .#browser -c cargo test --test lobby_page -- --ignored
+        # nix develop .#browser -c cargo test --test browser -- --ignored
         devShells.browser = pkgs.mkShell {
           inputsFrom = [ self.devShells.${system}.default ];
           buildInputs = [ pkgs.chromedriver ];
