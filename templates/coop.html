@@ -16,4 +16,10 @@
 {% endif %}
 {% endblock %}
 
-{% block action %}<button class="action" id="draw" type="button" data-next="/draw/coop" data-first="Draw your mission">Draw again</button>{% endblock %}
+{% block action %}<button class="action" id="draw" type="button" data-next="/draw/coop" data-first="Draw your mission">Draw again</button>
+{# PROTOTYPE, not for main: variants of the race mission, behind ?variant=A, B or C. #}
+{% if cfg!(debug_assertions) %}
+<script>window.PROTOTYPE_SEEDS = ["10", "6", "21", "49"];</script>
+<script src="/assets/prototype_next_race.js"></script>
+{% endif %}
+{% endblock %}
