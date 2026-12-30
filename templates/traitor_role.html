@@ -6,8 +6,21 @@
   <div class="hidden-role"><p>{{ player_name }}, your role is</p><strong>Secret</strong><p>Shield your screen, then hold the button.</p></div>
   <div class="shown-role"><p>{{ player_name }}, you’re</p><strong>{% if is_traitor %}Traitor{% else %}Innocent{% endif %}</strong><p>{% if is_traitor %}Sabotage the mission. Don’t get caught.{% else %}Complete the mission. Find the traitor.{% endif %}</p></div>
 </section>
+{% match race %}
+{% when None %}
 <h2>The mission</h2>
-<div class="wall">{% call missions_ui::wall(missions) %}</div>
+<div class="wall">{% call missions_ui::drawn(missions) %}</div>
+{% when Some with (race) %}
+{% call missions_ui::strip(missions, false) %}
+<div class="race-head">
+  <h2 class="race-number">Race {{ race.number }} <small>of {{ race.of }}</small></h2>
+  {# app.js sends it. The next race then arrives live. #}
+  {% if is_owner && race.number < race.of %}<form id="next-race" action="/traitor/{{ code }}/race/{{ race.number + 1 }}" method="post"><button type="submit">Next race</button></form>{% endif %}
+</div>
+<div class="wall">{% call missions_ui::drawn(race.missions) %}</div>
+{# Shows nothing: it follows the race that the owner has moved everyone on to. #}
+<div id="live" data-src="/traitor/{{ code }}/live?race={{ lobby_race }}" hidden></div>
+{% endmatch %}
 {% endblock %}
 
 {% block action %}<button class="action" id="reveal" type="button">Hold to see your role</button>{% endblock %}

@@ -182,12 +182,6 @@ impl Missions {
         (mission, self.roll(mission, &mut seeded_rng(&format!("{seed} race {number}"))).card)
     }
 
-    /// Only the missions a game of Traitor Mode is played with: the same ones as in co-op.
-    pub fn traitor(&self, seed: &str) -> Vec<Card> {
-        let (card, race) = self.draw_coop(seed).split();
-        std::iter::once(card).chain(race.map(|(_, card)| card)).collect()
-    }
-
     /// Every mission in the game, none of them lit.
     pub fn everything(&self, seed: &str) -> Sections {
         let wall = |list| self.wall(list, vec![], seed);
@@ -374,7 +368,10 @@ pub mod tests {
         }
         let missions = Missions::new(data).unwrap();
         let draws: Vec<String> = (1..=8)
-            .map(|seed| lit(&missions.traitor(&seed.to_string())).concat().join(" "))
+            .map(|seed| {
+                let Coop { grand_prix, race } = missions.coop(&seed.to_string(), 1);
+                lit(grand_prix.iter().chain(&race.unwrap().missions)).concat().join(" ")
+            })
             .collect();
         let pinned = [
             "Marathon 30 Feet",
@@ -432,18 +429,6 @@ pub mod tests {
         let missions = made_up();
         for (asked, number) in [(0, 1), (5, 4), (usize::MAX, 4)] {
             assert_eq!(missions.coop("12", asked).race.unwrap().number, number);
-        }
-    }
-
-    #[test]
-    fn traitor_mode_plays_the_co_op_draw() {
-        let missions = real();
-        for seed in 0..200 {
-            let seed = seed.to_string();
-            let coop = missions.coop(&seed, 1);
-            let traitor = missions.traitor(&seed);
-            assert!(traitor.iter().all(|card| card.lit));
-            assert_eq!(lit(&traitor), lit(coop.grand_prix.iter().chain(coop.race.iter().flat_map(|race| &race.missions))));
         }
     }
 
@@ -518,7 +503,6 @@ pub mod tests {
         for number in 1..=4 {
             assert_eq!(lit(&missions.coop("12", number).race.unwrap().missions)[0].len(), 2);
         }
-        assert_eq!(missions.traitor("12")[1].extras.len(), 1);
         let sections = missions.everything("12");
         let relay = all(&sections).find(|card| card.name == "Relay").unwrap();
         assert_eq!(names(relay).len(), 3);

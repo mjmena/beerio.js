@@ -40,7 +40,7 @@ function rememberLobby() {
   }
   // The lobby is gone, or this player is no longer in it.
   if (sessionStorage.getItem('lobby') === here) sessionStorage.removeItem('lobby');
-  if (lastPlayed()?.href === here) sessionStorage.removeItem('last');
+  if (lastPlayed()?.href.split('?')[0] === here) sessionStorage.removeItem('last');
 }
 if (document.body.matches('.traitor')) rememberLobby();
 
@@ -292,11 +292,16 @@ function followLobby(live) {
     events?.close();
     events = new EventSource(live.dataset.src);
     events.addEventListener('lobby', (e) => { live.innerHTML = e.data; });
-    // The game started, the lobby is gone, or this player joined or was kicked. Not
-    // location.reload(), which would send a submitted name again.
+    // The game started or went on to the next race, the lobby is gone, or this player joined or
+    // was kicked. Not location.reload(), which would send a submitted name again.
     events.addEventListener('reload', (e) => {
       events.close();
       location.replace(e.data);
+    });
+    // The lobby is gone, but players still need the role and mission on this page.
+    events.addEventListener('gone', () => {
+      events.close();
+      $('#next-race')?.remove();
     });
     // Browsers reconnect after a dropped connection, but give up on an error status, such as
     // the proxy's 502 while the server restarts.
@@ -313,6 +318,16 @@ function followLobby(live) {
 }
 
 if ($('#live')) followLobby($('#live'));
+
+// Not sent as a form: that would cancel a reload that is on its way, or take the role off the
+// screen when something goes wrong.
+$('#next-race')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const form = e.currentTarget;
+  // Without a connection nothing happens, and the owner can tap again.
+  const answer = await fetch(form.action, { method: 'POST' }).catch(() => null);
+  if (answer?.status === 404) form.remove();
+});
 
 const copy = $('#copy');
 if (copy) {

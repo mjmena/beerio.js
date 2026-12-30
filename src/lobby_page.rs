@@ -1,15 +1,17 @@
-//! The page of a lobby that is still gathering, and the live updates that keep it current.
+//! The page of a lobby that is still gathering, and the live updates that keep it and the role
+//! page current.
 //!
 //! The other half of this module runs in the browser: `followLobby` in `assets/app.js`. The two
-//! agree on two events. `lobby` carries new HTML for the live part of the page. `reload` carries
-//! the address to go to, because a different page applies now.
+//! agree on three events. `lobby` carries new HTML for the live part of the page. `reload` carries
+//! the address to go to, because a different page applies now. `gone` tells a role page that there
+//! is nothing left to follow, so players keep their role and mission on screen.
 
 use askama::Template;
 use axum::response::{
     sse::{Event, KeepAlive, Sse},
     IntoResponse, Response,
 };
-use futures::{stream, StreamExt};
+use futures::{future::ready, stream, StreamExt};
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use serde::Deserialize;
 use std::convert::Infallible;
@@ -28,7 +30,10 @@ pub struct RejectedName {
 #[derive(Clone, Copy, Deserialize)]
 pub struct DrawnFor {
     /// Decides whether the form is for joining or for changing a name.
+    #[serde(default)]
     joined: bool,
+    /// The race on a role page. Pages of a lobby that is still gathering have none.
+    race: Option<usize>,
 }
 
 #[derive(Template)]
@@ -83,29 +88,38 @@ pub fn show(code: String, lobby: Gathering, rejected: Option<RejectedName>) -> R
 }
 
 /// The live updates of a page. Without a `connection` the lobby is gone, and the page is sent
-/// to the lobby's address to say so.
+/// to the lobby's address to say so, unless it shows a role.
 pub fn follow(code: String, page: DrawnFor, connection: Option<Connection>) -> Response {
     let Some(connection) = connection else {
         // Not an error status: browsers give up on one without telling the page why.
-        let events = stream::iter([Ok::<_, Infallible>(reload(&code))]);
+        let event = match page.race {
+            // Browsers ignore events without data.
+            Some(_) => Event::default().event("gone").data("gone"),
+            None => reload(&code),
+        };
+        let events = stream::iter([Ok::<_, Infallible>(event)]);
         return Sse::new(events).into_response();
     };
     let views = stream::unfold(connection, |mut connection| async {
         Some((connection.next().await?, connection))
     });
-    let events = views.map(move |view| Ok::<_, Infallible>(update(&code, page, view)));
+    let events = views.filter_map(move |view| ready(update(&code, page, view).map(Ok::<_, Infallible>)));
     let sse = Sse::new(events).keep_alive(KeepAlive::default());
     // Tells nginx to pass each change on at once.
     ([("x-accel-buffering", "no")], sse).into_response()
 }
 
-fn update(code: &str, page: DrawnFor, view: LobbyView) -> Event {
+/// Nothing when the page is still right.
+fn update(code: &str, page: DrawnFor, view: LobbyView) -> Option<Event> {
     match view {
-        LobbyView::Gathering(lobby) if lobby.your_name.is_some() == page.joined => {
+        LobbyView::Playing { race, .. } if page.race == Some(race) => None,
+        LobbyView::Gathering(lobby)
+            if page.race.is_none() && lobby.your_name.is_some() == page.joined =>
+        {
             let live = LiveTemplate::new(code.to_string(), lobby);
-            Event::default().event("lobby").data(live.render().unwrap())
+            Some(Event::default().event("lobby").data(live.render().unwrap()))
         }
-        _ => reload(code),
+        _ => Some(reload(code)),
     }
 }
 
@@ -121,8 +135,8 @@ mod tests {
     use super::*;
     use crate::lobby::{Lobbies, PlayerId};
 
-    const JOINED: DrawnFor = DrawnFor { joined: true };
-    const NOT_JOINED: DrawnFor = DrawnFor { joined: false };
+    const JOINED: DrawnFor = DrawnFor { joined: true, race: None };
+    const NOT_JOINED: DrawnFor = DrawnFor { joined: false, race: None };
 
     /// The first event sent to a page.
     async fn first_event(response: Response) -> String {
@@ -166,6 +180,33 @@ mod tests {
         let reload = format!("event: reload\ndata: /traitor/{code}\n\n");
         assert_eq!(followed(&lobbies, &code, Some(&ann), JOINED).await, reload);
         assert_eq!(followed(&lobbies, &code, None, NOT_JOINED).await, reload);
+    }
+
+    #[tokio::test]
+    async fn a_role_page_is_reloaded_only_when_the_race_changes() {
+        let lobbies = Lobbies::default();
+        let (code, ann) = lobbies.create("Ann").unwrap();
+        for name in ["Bob", "Cat"] {
+            lobbies.join(&code, None, name).unwrap();
+        }
+        lobbies.start(&code, &ann).unwrap();
+        let on = |race| DrawnFor { joined: false, race: Some(race) };
+        let reload = format!("event: reload\ndata: /traitor/{code}\n\n");
+
+        let connection = lobbies.connect(&code, Some(&ann)).unwrap();
+        let mut events = Box::pin(first_event(follow(code.clone(), on(1), Some(connection))));
+        assert!(futures::poll!(&mut events).is_pending());
+        lobbies.go_to_race(&code, &ann, 2).unwrap();
+        assert_eq!(events.await, reload);
+        // A phone that slept through the change catches up.
+        assert_eq!(followed(&lobbies, &code, Some(&ann), on(1)).await, reload);
+    }
+
+    #[tokio::test]
+    async fn a_role_page_stays_when_the_lobby_is_gone() {
+        let page = DrawnFor { joined: false, race: Some(2) };
+        let event = first_event(follow("GONE".to_string(), page, None)).await;
+        assert_eq!(event, "event: gone\ndata: gone\n\n");
     }
 
     #[tokio::test]
