@@ -1,6 +1,7 @@
 mod app;
 mod draw;
 mod lobby;
+mod lobby_page;
 mod model;
 mod shell;
 mod state;
