@@ -1,7 +1,13 @@
 :root {
+  color-scheme: light dark;
   --paper: #fff;
   --ink: #1a1030;
   --quiet: #6f6880;
+  --problem: #d91a15;
+  --secret: #1a1030;
+  --unpicked: .55;
+  /* Text on yellow or white, which stay as bright in the dark */
+  --on-bright: #1a1030;
   --peek: #ffe14d;
   --solo: #ff3d2e;
   --solo-ink: #210300;
@@ -13,6 +19,17 @@
   --action-gap: max(14px, env(safe-area-inset-bottom));
   --display: "Sofia Sans Extra Condensed", "Arial Narrow", system-ui, sans-serif;
   --text: "Sofia Sans", system-ui, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #120b21;
+    --ink: #f3effa;
+    --quiet: #9d95b0;
+    --problem: #ff7d73;
+    --secret: #34264f;
+    --unpicked: .85;
+  }
 }
 
 * { box-sizing: border-box; min-width: 0; margin: 0; }
@@ -64,7 +81,7 @@ h2 { font: 700 15px/1.2 var(--text); padding: 18px var(--gutter) 4px; max-width:
   border: 0;
   border-radius: 99px;
   background: var(--ink);
-  color: #fff;
+  color: var(--paper);
   font: 900 30px/1 var(--display);
   cursor: pointer;
   box-shadow: 0 0 0 5px var(--paper);
@@ -95,16 +112,16 @@ h2 { font: 700 15px/1.2 var(--text); padding: 18px var(--gutter) 4px; max-width:
   margin: 8px calc(-1 * var(--gutter));
   padding: 14px var(--gutter) 18px;
   background: var(--peek);
-  color: var(--ink);
+  color: var(--on-bright);
 }
 .mission.open .name { display: block; margin: 0; font-size: clamp(50px, 16.5vw, 84px); font-weight: 900; line-height: .86; text-wrap: balance; }
 .mission.open .body { display: grid; gap: 10px; padding-top: 10px; font: 500 19px/1.35 var(--text); }
 .mission.drawn.open { background: var(--solo); color: var(--solo-ink); }
 .coop .mission.drawn.open, .traitor .mission.drawn.open { background: var(--coop); color: #fff; }
 /* Not drawn yet: give nothing away, not even that a race mission comes along */
-.secret .mission.drawn.open { background: var(--peek); color: var(--ink); }
+.secret .mission.drawn.open { background: var(--peek); color: var(--on-bright); }
 .secret h2, .secret h2 ~ .wall { display: none; }
-.mission.flash .name { background: var(--ink); color: #fff; }
+.mission.flash .name { background: var(--ink); color: var(--paper); }
 
 .body ul { padding-left: 1.1em; font-size: 16px; display: grid; gap: 4px; }
 .more { all: unset; justify-self: start; cursor: pointer; padding: 4px 0; font-weight: 700; font-size: 16px; text-decoration: underline; text-underline-offset: 3px; }
@@ -115,7 +132,7 @@ h2 { font: 700 15px/1.2 var(--text); padding: 18px var(--gutter) 4px; max-width:
 .number { font: 900 60px/1 var(--display); }
 .kit { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; text-align: center; max-width: 520px; }
 /* Always on white: the artwork is see-through where it should be white */
-.kit figure, .checklist button { background: #fff; color: var(--ink); padding: 6px 4px; border-radius: 6px; }
+.kit figure, .checklist button { background: #fff; color: var(--on-bright); padding: 6px 4px; border-radius: 6px; }
 .kit img { width: 100%; height: 58px; object-fit: contain; }
 .checklist.many { grid-template-columns: repeat(6, 1fr); }
 .checklist.many button { padding: 4px; }
@@ -157,11 +174,11 @@ h2 { font: 700 15px/1.2 var(--text); padding: 18px var(--gutter) 4px; max-width:
   max-width: 560px;
   margin: auto;
 }
-.parts img { width: 100%; height: 100%; object-fit: contain; padding: 1px; opacity: .55; }
+.parts img { width: 100%; height: 100%; object-fit: contain; padding: 1px; opacity: var(--unpicked); }
 .parts figcaption { display: none; font: 900 23px/.95 var(--display); }
 .parts .flash { background: var(--loadout); }
 .parts .flash, .parts .flash img { opacity: 1; }
-.parts .open { grid-column: span 6; grid-row: span 4; display: flex; flex-direction: column; padding: 4px 6px 6px; background: var(--loadout); text-align: center; }
+.parts .open { grid-column: span 6; grid-row: span 4; display: flex; flex-direction: column; padding: 4px 6px 6px; background: var(--loadout); color: var(--on-bright); text-align: center; }
 .parts .open img { flex: 1; min-height: 0; opacity: 1; background: #fff; padding: 3px; margin-bottom: 5px; }
 .parts .open figcaption { display: block; }
 
@@ -171,17 +188,17 @@ h2 { font: 700 15px/1.2 var(--text); padding: 18px var(--gutter) 4px; max-width:
 .name-form { display: grid; grid-template-columns: 1fr auto; gap: 6px 8px; padding: 0 var(--gutter) 12px; max-width: 34em; }
 .name-form label { grid-column: 1 / -1; font-weight: 700; }
 .name-form input { font: 700 19px var(--text); padding: 12px; border: 3px solid var(--ink); border-radius: 8px; color: var(--ink); background: var(--paper); }
-.name-form button { font: 900 25px/1 var(--display); padding: 0 20px; border: 0; border-radius: 8px; background: var(--ink); color: #fff; cursor: pointer; }
+.name-form button { font: 900 25px/1 var(--display); padding: 0 20px; border: 0; border-radius: 8px; background: var(--ink); color: var(--paper); cursor: pointer; }
 .players { list-style: none; font-size: clamp(46px, 15vw, 80px); line-height: .95; max-width: none; margin: 0; }
 .players li { display: inline-block; max-width: 100%; margin-right: .3em; overflow-wrap: anywhere; }
 .players .me { color: var(--ink); }
 .players .away { opacity: .6; }
 .players small { font: 700 15px/1 var(--text); vertical-align: middle; }
 .players form { display: inline; }
-.players button { font: 700 15px/1 var(--text); vertical-align: middle; min-height: 44px; padding: 0 12px; border: 2px solid currentColor; border-radius: 99px; background: none; color: var(--traitor); cursor: pointer; }
-.problem { grid-column: 1 / -1; font-weight: 700; color: var(--traitor); }
+.players button { font: 700 15px/1 var(--text); vertical-align: middle; min-height: 44px; padding: 0 12px; border: 2px solid currentColor; border-radius: 99px; background: none; color: var(--problem); cursor: pointer; }
+.problem { grid-column: 1 / -1; font-weight: 700; color: var(--problem); }
 
-.role { background: var(--ink); color: #fff; margin-top: 6px; padding: 16px var(--gutter) 20px; font-size: 20px; line-height: 1.35; }
+.role { background: var(--secret); color: #fff; margin-top: 6px; padding: 16px var(--gutter) 20px; font-size: 20px; line-height: 1.35; }
 .role strong { display: block; font: 900 clamp(88px, 30vw, 170px)/.85 var(--display); padding-bottom: 10px; }
 .role p:first-child { font: 800 34px/1 var(--display); }
 .shown-role { display: none; }
