@@ -1,6 +1,6 @@
 //! Follows the live lobby page.
 
-use super::{wait_until, with_browsers, Server};
+use super::{wait_until, with_browsers, with_browsers_and_missions, Server};
 use fantoccini::{Client, Locator};
 use serde_json::json;
 use std::time::Duration;
@@ -66,6 +66,98 @@ async fn starting_the_game_shows_every_player_their_role() {
             wait_until(browser, "return document.querySelector('#role') !== null").await;
             assert_eq!(browser.current_url().await.unwrap().as_str(), lobby);
         }
+    })
+    .await;
+}
+
+/// Every co-op draw brings a race mission for each of four races.
+fn missions() -> serde_json::Value {
+    let named = |name: &str| json!({ "name": name, "description": "" });
+    json!({
+        "missions": [named("Fruit"), named("Kit")],
+        "coop_granprix": [{
+            "name": "Relay",
+            "description": "",
+            "extras": [{ "type": "random", "pick": "race_mission" }],
+        }],
+        "coop_race": [named("Hands"), named("Feet")],
+    })
+}
+
+/// Starts a game of three, with everyone on the first race.
+async fn start_game(server: &Server, [ann, bob, cat]: [&Client; 3]) {
+    let lobby = create(server, ann, "Ann").await;
+    join(bob, &lobby, "Bob").await;
+    join(cat, &lobby, "Cat").await;
+    wait_for_players(ann, &["Ann", "Bob", "Cat"]).await;
+    click(ann, "form[action$='/start'] button").await;
+    for browser in [ann, bob, cat] {
+        wait_for_text(browser, "Race 1 of 4").await;
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn the_owner_moves_every_phone_on_to_the_next_race() {
+    with_browsers_and_missions(missions(), |server, [ann, bob, cat]| async move {
+        start_game(&server, [&ann, &bob, &cat]).await;
+        assert!(bob.find(Locator::Css("#next-race")).await.is_err());
+        click(&ann, "#next-race button").await;
+        for browser in [&ann, &bob, &cat] {
+            wait_for_text(browser, "Race 2 of 4").await;
+        }
+
+        // The other half of a double tap, on the button that took the place of the first.
+        click(&ann, "#next-race button").await;
+        sleep(Duration::from_secs(1)).await;
+        for browser in [&ann, &bob, &cat] {
+            wait_for_text(browser, "Race 2 of 4").await;
+        }
+
+        // Taps that keep coming until the page is replaced must not hold it back.
+        sleep(Duration::from_secs(2)).await;
+        let taps = "const button = document.querySelector('#next-race button');
+            button.click();
+            setInterval(() => button.click(), 2);";
+        ann.execute(taps, vec![]).await.unwrap();
+        for browser in [&ann, &bob, &cat] {
+            wait_for_text(browser, "Race 3 of 4").await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn losing_the_lobby_takes_nobodys_role_away() {
+    with_browsers_and_missions(missions(), |mut server, [ann, bob, cat]| async move {
+        start_game(&server, [&ann, &bob, &cat]).await;
+        for browser in [&ann, &bob, &cat] {
+            browser.execute("window.kept = true", vec![]).await.unwrap();
+        }
+        server.restart().await;
+        // This tap usually comes before the page has noticed.
+        click(&ann, "#next-race button").await;
+        wait_until(&ann, "return document.querySelector('#next-race') === null").await;
+        // Long enough for every page to have reconnected.
+        sleep(Duration::from_secs(5)).await;
+        for browser in [&ann, &bob, &cat] {
+            wait_until(browser, "return window.kept && document.querySelector('#role') !== null").await;
+            wait_for_text(browser, "Race 1 of 4").await;
+        }
+    })
+    .await;
+}
+
+/// The page notices on its own too, without a tap.
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn the_next_race_is_not_offered_once_the_lobby_is_lost() {
+    with_browsers_and_missions(missions(), |mut server, [ann, bob, cat]| async move {
+        start_game(&server, [&ann, &bob, &cat]).await;
+        server.restart().await;
+        wait_until(&ann, "return document.querySelector('#next-race') === null").await;
+        wait_for_text(&ann, "Race 1 of 4").await;
     })
     .await;
 }

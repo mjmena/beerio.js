@@ -66,7 +66,7 @@ A person who has joined a lobby. Their name is a label, unique within the lobby,
 _Avoid_: User, member
 
 **Owner**:
-The player who can start the game and kick others. This is the lobby's creator, or the longest-present player once the creator has left.
+The player who can start the game, move everyone on to the next race, and kick others. This is the lobby's creator, or the longest-present player once the creator has left.
 _Avoid_: Host, admin, leader
 
 **Away**:

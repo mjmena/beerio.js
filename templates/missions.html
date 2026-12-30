@@ -12,12 +12,29 @@
       {% for item in items %}<button type="button" aria-pressed="false" aria-label="{{ item.name }}"><img loading="lazy" src="{{ item.img }}" alt=""></button>{% endfor %}
     </div>
     <p class="count" aria-live="polite"><b>0</b> of {{ items.len() }} ticked</p>
-    {% when crate::draw::CardExtra::Race with (_) %}{# Has rules of its own, so it goes below: see wall. #}
+    {% when crate::draw::CardExtra::Race with (_) %}{# Has rules of its own, so it goes below: see card. #}
     {% endmatch %}{% endfor %}
     {% if !m.details.is_empty() %}
     <button class="more" type="button">{{ m.details.len() }} more rule{% if m.details.len() > 1 %}s{% endif %}</button>
     <ul>{% for detail in m.details %}<li>{{ detail|safe }}</li>{% endfor %}</ul>
     {% endif %}
+{% endmacro %}
+
+{# The drawn Grand Prix mission, folded up to leave room for its race. #}
+{% macro strip(missions, can_redraw) %}
+{% for m in missions.iter() %}{% if m.lit %}
+<details class="strip">
+  <summary><b>{{ m.name }}</b><small>Grand Prix rules</small></summary>
+  <div class="body">
+    {% call body(m) %}
+    {% if can_redraw %}<a href="/draw/coop" data-draw="/draw/coop">Draw a new Grand Prix mission</a>{% endif %}
+  </div>
+</details>
+{% endif %}{% endfor %}
+{% endmacro %}
+
+{% macro drawn(missions) %}
+{% for m in missions.iter() %}{% if m.lit %}{% call card(m) %}{% endif %}{% endfor %}
 {% endmacro %}
 
 {# A wall of mission names. Drawn ones are open and in colour; any other opens on tap. #}

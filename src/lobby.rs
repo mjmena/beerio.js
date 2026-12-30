@@ -11,12 +11,16 @@ use std::str::FromStr;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use tokio::sync::watch;
+use tokio::time::Instant;
 
 /// How long an away player keeps their place before the game starts.
 const AWAY_GRACE: Duration = Duration::from_secs(30);
 /// How long a lobby exists, counted from its creation.
 pub const LOBBY_LIFETIME: Duration = Duration::from_secs(12 * 60 * 60);
 const CODE_LENGTH: usize = 4;
+/// How long a race lasts at least. The button for the next race takes the place of the last one, so
+/// the second half of a double tap would otherwise skip a race for everyone.
+pub const SHORTEST_RACE: Duration = Duration::from_secs(2);
 const MIN_PLAYERS: usize = 3;
 /// In UTF-16 code units, to match `maxlength` on the name fields in the templates.
 const MAX_NAME_LENGTH: usize = 20;
@@ -80,6 +84,7 @@ pub enum LobbyError {
     NotOwner,
     CannotKickYourself,
     AlreadyStarted,
+    NotStarted,
     NotEnoughPlayers,
     NameEmpty,
     NameTooLong,
@@ -94,6 +99,7 @@ impl fmt::Display for LobbyError {
             Self::NotOwner => "Only the owner can do that",
             Self::CannotKickYourself => "You cannot kick yourself",
             Self::AlreadyStarted => "This game has already started",
+            Self::NotStarted => "This game has not started yet",
             Self::NotEnoughPlayers => "Not enough players",
             Self::NameEmpty => "Enter a name",
             Self::NameTooLong => "That name is too long. Use at most 20 characters.",
@@ -110,7 +116,10 @@ pub enum LobbyView {
     Playing {
         name: String,
         is_traitor: bool,
+        is_owner: bool,
         seed: String,
+        /// The race of the Grand Prix that everyone is on, counted from 1.
+        race: usize,
     },
     /// The game has started without the visitor.
     AlreadyStarted,
@@ -156,6 +165,9 @@ struct Lobby {
     /// Set when the game starts.
     traitor: Option<PlayerId>,
     seed: String,
+    race: usize,
+    /// When everyone moved on to this race. Nothing for the first.
+    race_began: Option<Instant>,
     changes: watch::Sender<()>,
 }
 
@@ -231,7 +243,9 @@ impl Lobby {
                 Some(player) => LobbyView::Playing {
                     name: player.name.clone(),
                     is_traitor: player.id == *traitor,
+                    is_owner: self.owner() == Some(&player.id),
                     seed: self.seed.clone(),
+                    race: self.race,
                 },
                 None => LobbyView::AlreadyStarted,
             };
@@ -271,6 +285,8 @@ impl Lobbies {
             kicked: Vec::new(),
             traitor: None,
             seed: rand::thread_rng().gen::<u32>().to_string(),
+            race: 1,
+            race_began: None,
             changes: watch::Sender::new(()),
         };
         let id = lobby.add_player(name);
@@ -371,6 +387,29 @@ impl Lobbies {
             let pick = rand::thread_rng().gen_range(0..lobby.players.len());
             lobby.traitor = Some(lobby.players[pick].id.clone());
             lobby.announce();
+            Ok(())
+        })
+    }
+
+    /// Lets the owner move everyone on to the next race. Any other race is ignored, and so is a
+    /// request that comes too soon after the last, because a double tap must not skip a race.
+    pub fn go_to_race(
+        &self,
+        code: &LobbyCode,
+        visitor: Option<&PlayerId>,
+        race: usize,
+    ) -> Result<(), LobbyError> {
+        self.with_lobby(code, |lobby| {
+            lobby.check_owner(visitor)?;
+            if lobby.traitor.is_none() {
+                return Err(LobbyError::NotStarted);
+            }
+            let too_soon = lobby.race_began.is_some_and(|began| began.elapsed() < SHORTEST_RACE);
+            if race == lobby.race + 1 && !too_soon {
+                lobby.race = race;
+                lobby.race_began = Some(Instant::now());
+                lobby.announce();
+            }
             Ok(())
         })
     }
@@ -682,6 +721,28 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn the_owner_moves_everyone_on_one_race_at_a_time() {
+        let lobbies = Lobbies::default();
+        let (code, [ann, bob, _], mut connections) = three_players(&lobbies);
+        assert_eq!(lobbies.go_to_race(&code, Some(&ann), 2), Err(LobbyError::NotStarted));
+        lobbies.start(&code, Some(&ann)).unwrap();
+        assert_eq!(lobbies.go_to_race(&code, Some(&bob), 2), Err(LobbyError::NotOwner));
+        let race = |view: LobbyView| match view {
+            LobbyView::Playing { race, .. } => race,
+            other => panic!("not playing: {other:?}"),
+        };
+        connections[1].next().await; // The first call never waits.
+        for (wait, asked, now) in
+            [(0, 1, 1), (0, 3, 1), (0, 2, 2), (0, 2, 2), (1, 3, 2), (1, 3, 3), (1, 4, 3)]
+        {
+            sleep(secs(wait)).await;
+            lobbies.go_to_race(&code, Some(&ann), asked).unwrap();
+            assert_eq!(race(lobbies.view(&code, Some(&bob)).unwrap()), now);
+        }
+        assert_eq!(race(connections[1].next().await.unwrap()), 3);
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn ownership_passes_on_when_the_owner_leaves() {
         let lobbies = Lobbies::default();
         let (code, [ann, bob, _], mut connections) = three_players(&lobbies);
@@ -797,6 +858,7 @@ mod tests {
         assert_eq!(lobbies.rename(&gone, None, ""), Err(LobbyError::NoSuchLobby));
         assert_eq!(lobbies.start(&gone, None), Err(LobbyError::NoSuchLobby));
         assert_eq!(lobbies.kick(&gone, None, 0), Err(LobbyError::NoSuchLobby));
+        assert_eq!(lobbies.go_to_race(&gone, None, 2), Err(LobbyError::NoSuchLobby));
 
         let seat = gathering(&lobbies, &code, None).players[1].seat;
         lobbies.kick(&code, Some(&ann), seat).unwrap();
@@ -805,6 +867,7 @@ mod tests {
             assert_eq!(lobbies.rename(&code, visitor, "Ann"), refused);
             assert_eq!(lobbies.start(&code, visitor), refused);
             assert_eq!(lobbies.kick(&code, visitor, 0), refused);
+            assert_eq!(lobbies.go_to_race(&code, visitor, 2), refused);
         }
     }
 }

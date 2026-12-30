@@ -80,9 +80,19 @@ impl LobbyAddress {
         format!("{self}/kick/{seat}")
     }
 
+    /// Moves everyone on from this `race` to the next.
+    pub fn race_after(&self, race: &usize) -> String {
+        format!("{self}/race/{}", race + 1)
+    }
+
     /// The live updates of a page that was drawn for someone who had `joined`, or had not.
     pub fn live(&self, joined: &bool) -> String {
         format!("{self}/live?joined={joined}")
+    }
+
+    /// The live updates of a page that shows a role, drawn while everyone was on this `race`.
+    pub fn live_at_race(&self, race: &usize) -> String {
+        format!("{self}/live?race={race}")
     }
 
     pub fn redirect(&self) -> Redirect {
