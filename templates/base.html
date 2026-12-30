@@ -31,7 +31,7 @@
   <nav class="modes">
     <a href="/" aria-label="Home"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path fill="var(--solo)" d="M3 3h24v6H3z"/><path fill="var(--coop)" d="M3 9h24v6H3z"/><path fill="var(--loadout)" d="M3 15h24v6H3z"/><path fill="var(--traitor-mode)" d="M3 21h24v6H3z"/></svg></a>
     <a class="solo-mode" href="/{{ shell.seed|urlencode_strict }}/solo" data-draw="/draw/solo"{% if shell.is(crate::shell::Tab::Solo) %} aria-current="page"{% endif %}>Solo</a>
-    <a class="coop-mode" href="/{{ shell.seed|urlencode_strict }}/coop" data-draw="/draw/coop"{% if shell.is(crate::shell::Tab::Coop) %} aria-current="page"{% endif %}>Co-op</a>
+    <a class="coop-mode" href="/{{ shell.seed|urlencode_strict }}/coop{% if let Some(race) = shell.race %}?race={{ race }}{% endif %}" data-draw="/draw/coop"{% if shell.is(crate::shell::Tab::Coop) %} aria-current="page"{% endif %}>Co-op</a>
     <a class="loadout-mode" href="/{{ shell.seed|urlencode_strict }}/randomizer" data-draw="/draw/randomizer"{% if shell.is(crate::shell::Tab::Loadout) %} aria-current="page"{% endif %}>Loadout</a>
     <a class="traitor-mode" href="/traitor/create"{% if shell.is(crate::shell::Tab::Traitor) %} aria-current="page"{% endif %}>Traitor</a>
   </nav>

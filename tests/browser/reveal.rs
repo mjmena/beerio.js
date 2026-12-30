@@ -1,7 +1,7 @@
 //! Keeps a draw secret on a first visit, then reveals it. What a seed draws is tested in `draw`,
 //! so any draw will do here.
 
-use super::{wait_until, with_phone};
+use super::{run_in_every_page, wait_until, with_phone};
 use fantoccini::Client;
 use serde_json::{json, Value};
 
@@ -183,7 +183,14 @@ async fn every_race_has_its_own_mission_until_a_new_grand_prix() {
             last = open;
         }
 
-        // The home page leads back to the same race.
+        // The modes lead back to the same race, after a look at another one.
+        browser.execute("document.querySelector('.modes .solo-mode').click()", vec![]).await.unwrap();
+        wait_until(&browser, "return location.pathname === '/12/solo'").await;
+        page(&browser).await;
+        browser.execute("document.querySelector('.modes .coop-mode').click()", vec![]).await.unwrap();
+        land_on(&browser, "location.search === '?race=4'").await;
+
+        // So does the home page.
         browser.goto(&server.url("/")).await.unwrap();
         browser.execute("document.querySelector('#resume').click()", vec![]).await.unwrap();
         land_on(&browser, "location.search === '?race=4'").await;
@@ -227,6 +234,75 @@ async fn a_loadout_reveals_all_four_parts() {
         assert!(open.is_empty(), "{open:?}");
         reveal(&browser).await;
         assert_eq!(page(&browser).await.2.len(), 4);
+    })
+    .await;
+}
+
+/// Holds the fonts back for a while, and notes what each frame shows: whether the page was seen
+/// without its fonts, and whether the draw was seen before it was animated.
+const SLOW_FONTS: &str = "
+    let fontsIn = false;
+    window.seen = { framesWithoutFonts: 0, pageWithoutFonts: false, drawTooEarly: false, animated: false };
+    Object.defineProperty(document.fonts, 'ready', {
+        value: new Promise((resolve) => setTimeout(() => { fontsIn = true; resolve(); }, 500)),
+    });
+    const visible = (element) => element.checkVisibility({ visibilityProperty: true });
+    requestAnimationFrame(function look() {
+        if (document.querySelector('.flash')) seen.animated = true;
+        if (!fontsIn) {
+            seen.framesWithoutFonts++;
+            if (visible(document.querySelector('main'))) seen.pageWithoutFonts = true;
+        }
+        if (!seen.animated && [...document.querySelectorAll('.drawn.open')].some(visible)) {
+            seen.drawTooEarly = true;
+        }
+        requestAnimationFrame(look);
+    });";
+
+/// What SLOW_FONTS noted on this page.
+async fn seen(browser: &Client, what: &str) -> bool {
+    let frames = browser.execute("return seen.framesWithoutFonts", vec![]).await.unwrap();
+    // Otherwise the fonts were never waited for, and this proved nothing.
+    assert!(frames.as_u64().unwrap() > 0, "no frame without fonts");
+    let seen = browser.execute(&format!("return seen.{what}"), vec![]).await.unwrap();
+    seen.as_bool().unwrap()
+}
+
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn pages_with_a_draw_or_missions_stay_hidden_until_the_fonts_are_in() {
+    with_phone(missions(), |server, browser| async move {
+        run_in_every_page(&browser, SLOW_FONTS).await;
+        for path in ["/12/solo", "/12/coop", "/all_missions", "/12/randomizer"] {
+            browser.goto(&server.url(path)).await.unwrap();
+            let shown = "return document.querySelector('main')
+                .checkVisibility({ visibilityProperty: true })";
+            wait_until(&browser, shown).await;
+            assert!(!seen(&browser, "pageWithoutFonts").await, "{path}");
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn drawing_again_shows_nothing_of_the_draw_before_it_is_animated() {
+    with_phone(missions(), |server, browser| async move {
+        run_in_every_page(&browser, SLOW_FONTS).await;
+        for (kind, drawn) in [("solo", 2), ("coop", 1), ("randomizer", 4)] {
+            let path = format!("/12/{kind}");
+            browser.goto(&server.url(&path)).await.unwrap();
+            page(&browser).await;
+            reveal(&browser).await;
+            tap_draw(&browser).await;
+            wait_until(&browser, &format!("return location.pathname + location.search !== '{path}'")).await;
+            let landed = format!(
+                "return seen.animated && !document.querySelector('.flash')
+                    && document.querySelectorAll('.drawn.open').length === {drawn}"
+            );
+            wait_until(&browser, &landed).await;
+            assert!(!seen(&browser, "drawTooEarly").await, "{kind}");
+        }
     })
     .await;
 }

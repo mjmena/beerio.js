@@ -94,7 +94,8 @@ async fn coop(
 ) -> Response {
     let number = query.race.and_then(|race| race.parse().ok()).unwrap_or(1);
     let Coop { grand_prix, race } = state.missions.coop(&seed, number);
-    page(CoopTemplate { shell: Shell::seeded(Tab::Coop, seed), missions: grand_prix, race })
+    let shell = Shell::seeded(Tab::Coop, seed).at_race(race.as_ref().map(|race| race.number));
+    page(CoopTemplate { shell, missions: grand_prix, race })
 }
 
 #[derive(Template)]
@@ -199,7 +200,8 @@ pub mod tests {
         assert_eq!(links[0], "/", "{name}");
         let seed = links[1].split('/').nth(1).unwrap();
         assert!(!seed.is_empty(), "{name}");
-        assert_eq!(links[2..4], [format!("/{seed}/coop"), format!("/{seed}/randomizer")], "{name}");
+        assert_eq!(links[2].split('?').next().unwrap(), format!("/{seed}/coop"), "{name}");
+        assert_eq!(links[3], format!("/{seed}/randomizer"), "{name}");
         seed.to_string()
     }
 
@@ -296,6 +298,7 @@ pub mod tests {
             assert!(page.contains(&format!("Race {number} <small>of 4</small>")));
             let drawn = drawn_on(&page);
             assert_eq!(drawn[0], "Relay");
+            assert!(page.contains(&format!("href=\"/12/coop?race={number}\"")));
             races.push(drawn[1].to_string());
             let button = page.split("id=\"draw\"").nth(1).unwrap();
             if number < 4 {

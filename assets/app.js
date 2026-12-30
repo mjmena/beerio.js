@@ -68,6 +68,13 @@ function showWaysBack() {
       resume.querySelector('span').textContent = last.what;
     }
   }
+  // Co-op leads back to the race that was last shown, which only pages about a race know.
+  const coop = $('.modes .coop-mode');
+  if (coop) {
+    const race = `race ${coop.pathname}`;
+    if (coop.search && document.body.matches('.coop, .traitor')) sessionStorage.setItem(race, coop.search);
+    else coop.search = sessionStorage.getItem(race) ?? '';
+  }
   // Within Traitor, it is the way to open another lobby.
   const traitor = $('.modes .traitor-mode:not([aria-current])');
   if (traitor) traitor.href = sessionStorage.getItem('lobby') ?? '/traitor/create';
@@ -109,13 +116,14 @@ const fontsReady = Promise.race([
   new Promise((resolve) => setTimeout(resolve, 1200)),
 ]);
 
+// Hides the page until its sizes are right. Resolves in the moment it is shown.
+function showWhenReady() {
+  document.body.classList.add('waiting');
+  return fontsReady.then(() => document.body.classList.remove('waiting'));
+}
+
 function startMissions() {
   $$('.checklist').forEach(startChecklist);
-
-  document.body.classList.add('waiting');
-  fontsReady.then(() => {
-    document.body.classList.remove('waiting');
-  });
 
   document.addEventListener('click', (e) => {
     const mission = e.target.closest('.mission');
@@ -129,11 +137,14 @@ function startMissions() {
 // The first visit to each kind of draw in a session keeps it secret until the player asks for it.
 // That reveals the draw of this very link, so a shared link still shows everyone the same.
 //
-// The page states the rest. The button's data-draw is the address of a fresh draw of the same
-// kind, and its data-first is what it says before the reveal. It leads to a fresh draw, unless its
-// data-next says otherwise. Whatever is drawn has the class `drawn`. Anything else to hide until
-// the reveal is marked data-secret, and anything that is gone after it data-until-reveal.
+// A button with the id `draw` is all it takes: the page stays hidden until the draw is ready to
+// be fitted and animated. The page states the rest. The button's data-draw is the address of a
+// fresh draw of the same kind, and its data-first is what it says before the reveal. It leads to a
+// fresh draw, unless its data-next says otherwise. Whatever is drawn has the class `drawn`.
+// Anything else to hide until the reveal is marked data-secret, and anything that is gone after it
+// data-until-reveal.
 function startDraw(button) {
+  const ready = showWhenReady();
   const { draw, next = draw, first } = button.dataset;
   const revealedBefore = `revealed ${draw}`;
   const again = button.textContent;
@@ -147,7 +158,7 @@ function startDraw(button) {
     button.textContent = first;
   } else {
     leaveSecret();
-    fontsReady.then(() => {
+    ready.then(() => {
       fitDrawn();
       if (justDrew) animateDraw();
     });
@@ -180,7 +191,7 @@ function startDraw(button) {
   async function reveal() {
     state = 'revealing';
     sessionStorage.setItem(revealedBefore, '1');
-    await fontsReady;
+    await ready;
     $$('.mission.open').forEach((m) => setOpen(m, false));
     $$('.drawn').forEach((d) => setOpen(d, true));
     leaveSecret();
@@ -269,6 +280,8 @@ function startDraw(button) {
 
 if ($('.mission')) startMissions();
 if ($('#draw')) startDraw($('#draw'));
+// Without a draw, the names would still jump when the fonts come in.
+else if ($('.mission')) showWhenReady();
 
 // --- Traitor lobby ---
 
