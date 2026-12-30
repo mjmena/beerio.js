@@ -3,6 +3,7 @@
 //!
 //! nix develop .#browser -c cargo test --test browser -- --ignored
 
+mod home;
 mod lobby_page;
 mod reveal;
 
