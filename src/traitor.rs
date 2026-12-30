@@ -365,7 +365,7 @@ fn player_id(headers: &HeaderMap) -> Option<PlayerId> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::tests::{app, check_frame};
+    use crate::app::tests::{app, check_frame, drawn, drawn_on};
     use axum::{
         body::{to_bytes, Body},
         http::{header::LOCATION, Request},
@@ -439,26 +439,49 @@ mod tests {
             assert_eq!(page.location.as_deref(), Some(lobby.as_str()));
         }
         let gathering = ann.page("GET", &lobby, "").await;
-        check_frame(&gathering.body, "Traitor", "traitor").await;
+        check_frame("lobby", &gathering.body, "Traitor", "traitor").await;
         let start = format!("{lobby}/start");
         assert_eq!(dan.page("POST", &start, "").await.status, StatusCode::FORBIDDEN);
         assert_eq!(ann.page("POST", &start, "").await.status, StatusCode::NO_CONTENT);
 
         let mut traitors = 0;
-        let mut seeds = vec![];
         for browser in [&mut ann, &mut bob, &mut cat] {
             let page = browser.page("GET", &lobby, "").await;
             assert!(page.body.contains(r#"id="role""#));
             traitors += page.body.matches("<strong>Traitor</strong>").count();
-            seeds.push(check_frame(&page.body, "Traitor", "traitor").await);
+            check_frame("role", &page.body, "Traitor", "traitor").await;
         }
         assert_eq!(traitors, 1);
-        // The links lead to the game's own seed, not a fresh one for each page.
-        assert!(seeds.iter().all(|seed| *seed == seeds[0]), "{seeds:?}");
         let late = dan.page("GET", &lobby, "").await;
         assert!(late.body.contains("already started"));
         assert!(!late.body.contains(r#"id="role""#));
-        check_frame(&late.body, "Traitor", "traitor").await;
+        check_frame("already started", &late.body, "Traitor", "traitor").await;
+    }
+
+    /// Every player's Co-op link shows the mission they are playing.
+    #[tokio::test]
+    async fn role_pages_link_to_the_seed_of_their_mission() {
+        let app = app();
+        // There are few made-up missions, so a wrong seed could pass one game by luck.
+        for _ in 0..10 {
+            let mut players = [(); 3].map(|_| Browser::new(&app));
+            let lobby = players[0].create("name=Ann").await;
+            for (player, name) in players[1..].iter_mut().zip(["Bob", "Cat"]) {
+                player.page("POST", &format!("{lobby}/join"), &format!("name={name}")).await;
+            }
+            players[0].page("POST", &format!("{lobby}/start"), "").await;
+
+            let mut seeds = vec![];
+            for player in &mut players {
+                let role = player.page("GET", &lobby, "").await.body;
+                let seed = check_frame("role", &role, "Traitor", "traitor").await;
+                let mission = drawn_on(&role);
+                assert_eq!(mission.len(), 2);
+                assert_eq!(mission, drawn(&format!("/{seed}/coop")).await);
+                seeds.push(seed);
+            }
+            assert!(seeds.iter().all(|seed| *seed == seeds[0]), "{seeds:?}");
+        }
     }
 
     #[tokio::test]

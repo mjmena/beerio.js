@@ -176,8 +176,11 @@ pub mod tests {
     }
 
     /// What each drawn mission shows: its name, then its random extras.
-    async fn drawn(path: &str) -> Vec<Vec<String>> {
-        let page = body(get(path).await).await;
+    pub async fn drawn(path: &str) -> Vec<Vec<String>> {
+        drawn_on(&body(get(path).await).await)
+    }
+
+    pub fn drawn_on(page: &str) -> Vec<Vec<String>> {
         page.split("<article class=\"mission")
             .filter_map(|article| article.strip_prefix(" open drawn"))
             .map(|article| {
@@ -216,9 +219,9 @@ pub mod tests {
     }
 
     /// Checks the frame of a page: its tab, the class that style.css and app.js go by, and links
-    /// that work. Returns the seed in the links.
-    pub async fn check_frame(page: &str, tab: &str, class: &str) -> String {
-        assert!(page.contains(&format!("<body class=\"{class}\">")), "{page}");
+    /// that work. Returns the seed in the links. `name` tells failures apart.
+    pub async fn check_frame(name: &str, page: &str, tab: &str, class: &str) -> String {
+        assert!(page.contains(&format!("<body class=\"{class}\">")), "{name}: {page}");
         let nav = &page[page.find("<nav").unwrap()..page.find("</nav>").unwrap()];
         let after = |marker: &str, end: char| -> Vec<String> {
             nav.split(marker)
@@ -226,16 +229,16 @@ pub mod tests {
                 .map(|rest| rest[..rest.find(end).unwrap()].to_string())
                 .collect()
         };
-        assert_eq!(after("aria-current=\"page\">", '<'), [tab]);
+        assert_eq!(after("aria-current=\"page\">", '<'), [tab], "{name}");
 
         let links = after("href=\"", '"');
-        assert_eq!(links.len(), 5);
+        assert_eq!(links.len(), 5, "{name}");
         for link in &links {
-            assert_eq!(get(link).await.status(), StatusCode::OK, "{link}");
+            assert_eq!(get(link).await.status(), StatusCode::OK, "{link} on {name}");
         }
         let seed = links[0].split('/').nth(1).unwrap();
-        assert!(!seed.is_empty());
-        assert_eq!(links[1..3], [format!("/{seed}/coop"), format!("/{seed}/randomizer")]);
+        assert!(!seed.is_empty(), "{name}");
+        assert_eq!(links[1..3], [format!("/{seed}/coop"), format!("/{seed}/randomizer")], "{name}");
         seed.to_string()
     }
 
@@ -252,7 +255,7 @@ pub mod tests {
             ("/traitor/create", "Traitor", "traitor"),
             ("/traitor/GONE", "Traitor", "traitor"),
         ] {
-            let seed = check_frame(&body(get(path).await).await, tab, class).await;
+            let seed = check_frame(path, &body(get(path).await).await, tab, class).await;
             if path.starts_with("/a%20b/") {
                 assert_eq!(seed, "a%20b", "{path}");
             }
