@@ -1,6 +1,7 @@
 mod app;
 mod lobby;
 mod model;
+mod shell;
 mod state;
 mod traitor;
 mod view;

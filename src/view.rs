@@ -35,6 +35,10 @@ pub struct Thumb {
     pub lit: bool,
 }
 
+pub fn random_seed() -> String {
+    rand::thread_rng().gen::<u32>().to_string()
+}
+
 /// All draws for a seed start from here, so a shared link always shows the same missions.
 pub fn seeded_rng(seed: &str) -> StdRng {
     let mut hasher = DefaultHasher::new();
