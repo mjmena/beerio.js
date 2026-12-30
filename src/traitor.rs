@@ -111,7 +111,7 @@ impl IntoResponse for LobbyError {
             | Self::NotEnoughPlayers
             | Self::NameTaken
             | Self::CannotKickYourself => StatusCode::CONFLICT,
-            Self::NameEmpty => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::NameEmpty | Self::NameTooLong => StatusCode::UNPROCESSABLE_ENTITY,
         };
         notice(status, "traitor", self, "Go back, or open a new lobby under Traitor.")
     }
@@ -318,8 +318,11 @@ fn name_rejected(
     name: String,
     reason: LobbyError,
 ) -> Response {
-    let rejected = matches!(reason, LobbyError::NameEmpty | LobbyError::NameTaken)
-        .then_some(RejectedName { name, reason });
+    let rejected = matches!(
+        reason,
+        LobbyError::NameEmpty | LobbyError::NameTooLong | LobbyError::NameTaken
+    )
+    .then_some(RejectedName { name, reason });
     render_lobby(state, code, headers, rejected)
 }
 
@@ -457,6 +460,23 @@ mod tests {
         assert_eq!(page.status, StatusCode::OK);
         assert!(page.body.contains("That name is taken"));
         assert!(page.body.contains(r#"value="ann""#));
+    }
+
+    #[tokio::test]
+    async fn a_too_long_name_shows_the_form_again() {
+        let app = app();
+        let mut ann = Browser::new(&app);
+        let lobby = ann.create("name=Ann").await;
+        let name = "a".repeat(21);
+        for path in ["/traitor/create", &format!("{lobby}/join"), &format!("{lobby}/name")] {
+            // Ann is already in the lobby, so only a newcomer can be refused on joining.
+            let mut bob = Browser::new(&app);
+            let browser = if path.ends_with("/name") { &mut ann } else { &mut bob };
+            let page = browser.page("POST", path, &format!("name={name}")).await;
+            assert_eq!(page.status, StatusCode::OK, "{path}");
+            assert!(page.body.contains("That name is too long"), "{path}");
+            assert!(page.body.contains(&format!(r#"value="{name}""#)), "{path}");
+        }
     }
 
     #[tokio::test]

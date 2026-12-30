@@ -16,6 +16,8 @@ const AWAY_GRACE: Duration = Duration::from_secs(30);
 /// How long a lobby exists, counted from its creation.
 pub const LOBBY_LIFETIME: Duration = Duration::from_secs(12 * 60 * 60);
 const MIN_PLAYERS: usize = 3;
+/// In UTF-16 code units, to match `maxlength` on the name fields in the templates.
+const MAX_NAME_LENGTH: usize = 20;
 
 /// A player's identity. Secret: whoever holds it can see that player's role.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,6 +48,7 @@ pub enum LobbyError {
     AlreadyStarted,
     NotEnoughPlayers,
     NameEmpty,
+    NameTooLong,
     NameTaken,
 }
 
@@ -59,6 +62,7 @@ impl fmt::Display for LobbyError {
             Self::AlreadyStarted => "This game has already started",
             Self::NotEnoughPlayers => "Not enough players",
             Self::NameEmpty => "Enter a name",
+            Self::NameTooLong => "That name is too long. Use at most 20 characters.",
             Self::NameTaken => "That name is taken. Pick another.",
         })
     }
@@ -436,6 +440,9 @@ fn tidy_name(name: &str) -> Result<String, LobbyError> {
     if name.is_empty() {
         return Err(LobbyError::NameEmpty);
     }
+    if name.encode_utf16().count() > MAX_NAME_LENGTH {
+        return Err(LobbyError::NameTooLong);
+    }
     Ok(name)
 }
 
@@ -504,6 +511,25 @@ mod tests {
         );
         lobbies.rename(&code, &ann, "ann lee").unwrap();
         assert_eq!(names(&lobbies, &code), ["ann lee", "Bob"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn names_are_limited_as_the_browser_limits_them() {
+        let lobbies = Lobbies::default();
+        // An emoji counts as two, as it does for the form's maxlength.
+        for longest in ["a".repeat(20), "é".repeat(20), "🍺".repeat(10)] {
+            let too_long = format!("{longest}a");
+            let error = LobbyError::NameTooLong;
+            assert_eq!(lobbies.create(&too_long).unwrap_err(), error);
+            let (code, ann) = lobbies.create(&longest).unwrap();
+            assert_eq!(lobbies.join(&code, None, &too_long), Err(error));
+            assert_eq!(lobbies.rename(&code, &ann, &too_long), Err(error));
+            assert_eq!(names(&lobbies, &code), [longest.clone()]);
+            lobbies.rename(&code, &ann, "Ann").unwrap();
+            lobbies.join(&code, None, &longest).unwrap();
+        }
+        // Only the tidied name counts.
+        lobbies.create(&format!("Ann{}Lee", " ".repeat(30))).unwrap();
     }
 
     #[tokio::test(start_paused = true)]
