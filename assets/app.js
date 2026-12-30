@@ -58,24 +58,32 @@ function fitDrawn() {
 
 function setOpen(mission, open) {
   mission.classList.toggle('open', open);
-  mission.querySelector('.name').setAttribute('aria-expanded', open);
+  mission.querySelector('.name')?.setAttribute('aria-expanded', open);
 }
 
-// Run a highlight over the names, then land on the drawn ones.
-function animateDraw() {
-  const missions = $$('.mission');
-  const drawn = $$('.mission.drawn');
-  drawn.forEach((m) => setOpen(m, false));
-  let hops = 12;
-  const timer = setInterval(() => {
-    missions.forEach((m) => m.classList.remove('flash'));
-    if (hops-- === 0) {
-      clearInterval(timer);
-      drawn.forEach((m) => setOpen(m, true));
-      return;
-    }
-    drawn.forEach(() => missions[Math.floor(Math.random() * missions.length)].classList.add('flash'));
-  }, 65);
+// Run a highlight over the options, then land on the drawn ones.
+function spin(options, hops) {
+  const drawn = options.filter((o) => o.matches('.drawn'));
+  drawn.forEach((o) => setOpen(o, false));
+  return new Promise((resolve) => {
+    const timer = setInterval(() => {
+      options.forEach((o) => o.classList.remove('flash'));
+      if (hops-- === 0) {
+        clearInterval(timer);
+        drawn.forEach((o) => setOpen(o, true));
+        resolve();
+        return;
+      }
+      drawn.forEach(() => options[Math.floor(Math.random() * options.length)].classList.add('flash'));
+    }, 65);
+  });
+}
+
+// Missions land together. The parts of a loadout land one after another, like a slot machine.
+async function animateDraw() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const reels = $('.parts') ? $$('.parts').map((wall) => [...wall.children]) : [$$('.mission')];
+  await Promise.all(reels.map((options, i) => spin(options, 12 + i * 5)));
 }
 
 // Item checklists: tap to tick. Kept for this tab, so a reload mid Grand Prix loses nothing.
@@ -98,21 +106,18 @@ function startChecklist(list) {
   });
 }
 
+// Sizes are only right once the fonts are in. Don't wait forever on a bad connection.
+const fontsReady = Promise.race([
+  document.fonts.ready,
+  new Promise((resolve) => setTimeout(resolve, 1200)),
+]);
+
 function startMissions() {
   $$('.checklist').forEach(startChecklist);
-  const justDrew = sessionStorage.getItem('justDrew');
-  sessionStorage.removeItem('justDrew');
 
-  // Sizes are only right once the fonts are in. Don't wait forever on a bad connection.
   document.body.classList.add('waiting');
-  const timeout = new Promise((resolve) => setTimeout(resolve, 1200));
-  Promise.race([document.fonts.ready, timeout]).then(() => {
-    if ($('#draw')) {
-      fitDrawn();
-      if (justDrew && !matchMedia('(prefers-reduced-motion: reduce)').matches) animateDraw();
-    } else if ($('body.all')) {
-      $('.mission.drawn')?.scrollIntoView({ block: 'center' });
-    }
+  fontsReady.then(() => {
+    if ($('body.all')) $('.mission.drawn')?.scrollIntoView({ block: 'center' });
     document.body.classList.remove('waiting');
   });
 
@@ -123,13 +128,51 @@ function startMissions() {
   });
 }
 
-if ($('.mission')) startMissions();
-
-$('#draw')?.addEventListener('click', () => {
-  sessionStorage.setItem('justDrew', '1');
+// The first visit to each mode in a session keeps its draw secret until the player asks for it.
+// That reveals the draw of this very link, so a shared link still shows everyone the same.
+function startDraw(button) {
   const mode = location.pathname.split('/')[2];
-  location.href = `/${Math.floor(Math.random() * 1e6)}/${mode}`;
-});
+  const drawnBefore = `drawn ${mode}`;
+  const again = button.textContent;
+  let state = sessionStorage.getItem(drawnBefore) ? 'shown' : 'secret';
+  const justDrew = sessionStorage.getItem('justDrew');
+  sessionStorage.removeItem('justDrew');
+
+  if (state === 'secret') {
+    document.body.classList.add('secret');
+    $$('.drawn').forEach((d) => setOpen(d, false));
+    button.textContent = button.dataset.first;
+  } else {
+    fontsReady.then(() => {
+      fitDrawn();
+      if (justDrew) animateDraw();
+    });
+  }
+
+  button.addEventListener('click', async () => {
+    // An eager second tap must not skip past the reveal.
+    if (state === 'revealing') return;
+    if (state === 'shown') {
+      sessionStorage.setItem('justDrew', '1');
+      location.href = `/${Math.floor(Math.random() * 1e6)}/${mode}`;
+      return;
+    }
+    state = 'revealing';
+    sessionStorage.setItem(drawnBefore, '1');
+    await fontsReady;
+    $$('.mission.open').forEach((m) => setOpen(m, false));
+    $$('.drawn').forEach((d) => setOpen(d, true));
+    document.body.classList.remove('secret');
+    fitDrawn();
+    scrollTo(0, 0);
+    await animateDraw();
+    button.textContent = again;
+    state = 'shown';
+  });
+}
+
+if ($('.mission')) startMissions();
+if ($('#draw')) startDraw($('#draw'));
 
 // --- Traitor lobby ---
 
