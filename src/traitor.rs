@@ -365,7 +365,7 @@ fn player_id(headers: &HeaderMap) -> Option<PlayerId> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::tests::app;
+    use crate::app::tests::{app, check_frame};
     use axum::{
         body::{to_bytes, Body},
         http::{header::LOCATION, Request},
@@ -438,20 +438,27 @@ mod tests {
             let page = browser.page("POST", &join, &format!("name={name}")).await;
             assert_eq!(page.location.as_deref(), Some(lobby.as_str()));
         }
+        let gathering = ann.page("GET", &lobby, "").await;
+        check_frame(&gathering.body, "Traitor", "traitor").await;
         let start = format!("{lobby}/start");
         assert_eq!(dan.page("POST", &start, "").await.status, StatusCode::FORBIDDEN);
         assert_eq!(ann.page("POST", &start, "").await.status, StatusCode::NO_CONTENT);
 
         let mut traitors = 0;
+        let mut seeds = vec![];
         for browser in [&mut ann, &mut bob, &mut cat] {
             let page = browser.page("GET", &lobby, "").await;
             assert!(page.body.contains(r#"id="role""#));
             traitors += page.body.matches("<strong>Traitor</strong>").count();
+            seeds.push(check_frame(&page.body, "Traitor", "traitor").await);
         }
         assert_eq!(traitors, 1);
+        // The links lead to the game's own seed, not a fresh one for each page.
+        assert!(seeds.iter().all(|seed| *seed == seeds[0]), "{seeds:?}");
         let late = dan.page("GET", &lobby, "").await;
         assert!(late.body.contains("already started"));
         assert!(!late.body.contains(r#"id="role""#));
+        check_frame(&late.body, "Traitor", "traitor").await;
     }
 
     #[tokio::test]

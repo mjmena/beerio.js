@@ -215,39 +215,44 @@ pub mod tests {
         }
     }
 
+    /// Checks the frame of a page: its tab, the class that style.css and app.js go by, and links
+    /// that work. Returns the seed in the links.
+    pub async fn check_frame(page: &str, tab: &str, class: &str) -> String {
+        assert!(page.contains(&format!("<body class=\"{class}\">")), "{page}");
+        let nav = &page[page.find("<nav").unwrap()..page.find("</nav>").unwrap()];
+        let after = |marker: &str, end: char| -> Vec<String> {
+            nav.split(marker)
+                .skip(1)
+                .map(|rest| rest[..rest.find(end).unwrap()].to_string())
+                .collect()
+        };
+        assert_eq!(after("aria-current=\"page\">", '<'), [tab]);
+
+        let links = after("href=\"", '"');
+        assert_eq!(links.len(), 5);
+        for link in &links {
+            assert_eq!(get(link).await.status(), StatusCode::OK, "{link}");
+        }
+        let seed = links[0].split('/').nth(1).unwrap();
+        assert!(!seed.is_empty());
+        assert_eq!(links[1..3], [format!("/{seed}/coop"), format!("/{seed}/randomizer")]);
+        seed.to_string()
+    }
+
+    /// The lobby, role and closed pages are checked by the whole game in `traitor`.
     #[tokio::test]
     async fn every_page_marks_its_tab_and_links_to_the_others() {
-        for (path, tab) in [
-            ("/a%20b/solo", "Solo"),
-            ("/a%20b/coop", "Co-op"),
-            ("/a%20b/randomizer", "Loadout"),
-            ("/a%20b/mission/Kit", "Everything"),
-            ("/all_missions", "Everything"),
-            ("/12/mission/Nope", "Everything"),
-            ("/traitor/create", "Traitor"),
-            ("/traitor/GONE", "Traitor"),
+        for (path, tab, class) in [
+            ("/a%20b/solo", "Solo", "solo"),
+            ("/a%20b/coop", "Co-op", "coop"),
+            ("/a%20b/randomizer", "Loadout", "randomizer"),
+            ("/a%20b/mission/Kit", "Everything", "all"),
+            ("/all_missions", "Everything", "all"),
+            ("/12/mission/Nope", "Everything", "all"),
+            ("/traitor/create", "Traitor", "traitor"),
+            ("/traitor/GONE", "Traitor", "traitor"),
         ] {
-            let page = body(get(path).await).await;
-            let nav = &page[page.find("<nav").unwrap()..page.find("</nav>").unwrap()];
-            let current: Vec<&str> = nav
-                .split("aria-current=\"page\">")
-                .skip(1)
-                .map(|rest| &rest[..rest.find('<').unwrap()])
-                .collect();
-            assert_eq!(current, [tab], "{path}");
-
-            let links: Vec<&str> = nav
-                .split("href=\"")
-                .skip(1)
-                .map(|rest| &rest[..rest.find('"').unwrap()])
-                .collect();
-            assert_eq!(links.len(), 5, "{path}");
-            for link in &links {
-                assert_eq!(get(link).await.status(), StatusCode::OK, "{link} on {path}");
-            }
-            let seed = links[0].split('/').nth(1).unwrap();
-            assert!(!seed.is_empty(), "{path}");
-            assert_eq!(links[1..3], [format!("/{seed}/coop"), format!("/{seed}/randomizer")], "{path}");
+            let seed = check_frame(&body(get(path).await).await, tab, class).await;
             if path.starts_with("/a%20b/") {
                 assert_eq!(seed, "a%20b", "{path}");
             }
