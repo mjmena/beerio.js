@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% import "missions.html" as missions_ui %}
+{# PROTOTYPE variant C: The wall is home. The modes are blown up among every mission name. #}
+{% block content %}
+<div class="wall">
+  {% call missions_ui::wall(before[0]) %}
+  <a class="mode solo-band" href="/draw/solo" data-draw><strong>Solo</strong><span>Two missions of your own</span></a>
+  {% call missions_ui::wall(before[1]) %}
+  <a class="mode coop-band" href="/draw/coop" data-draw><strong>Co-op</strong><span>One mission you all share</span></a>
+  {% call missions_ui::wall(before[2]) %}
+  <a class="mode loadout-band" href="/draw/randomizer" data-draw><strong>Loadout</strong><span>A random racer, kart, wheels and glider</span></a>
+  {% call missions_ui::wall(before[3]) %}
+  <a class="mode traitor-band" href="/traitor/create"><strong>Traitor</strong><span>A shared mission, and one of you is sinking it</span></a>
+  {% call missions_ui::wall(rest) %}
+</div>
+{% endblock %}

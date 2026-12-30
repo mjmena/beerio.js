@@ -1,0 +1,77 @@
+<div id="proto"><button aria-label="Previous design">←</button><span></span><button aria-label="Next design">→</button></div>
+<script>{
+  // PROTOTYPE
+  const keys = ['now', 'A', 'B', 'C'];
+  const names = { now: 'Now: tabs on top', A: 'A: Front door', B: 'B: Thumb bar', C: 'C: The wall is home' };
+  const cur = '{{ shell.variant() }}';
+  const url = new URL(location.href);
+  if (url.pathname === '/' || url.searchParams.has('landing')) sessionStorage.setItem('protoLanding', '1');
+  else sessionStorage.removeItem('protoLanding');
+  if (url.searchParams.get('variant') !== cur || url.searchParams.has('landing')) {
+    url.searchParams.delete('landing');
+    url.searchParams.set('variant', cur);
+    history.replaceState(history.state, '', url);
+  }
+
+  // Switching from the landing page compares landing pages, until a link is followed.
+  const go = (d) => {
+    const key = keys[(keys.indexOf(cur) + d + keys.length) % keys.length];
+    const path = sessionStorage.getItem('protoLanding') ? '/' : location.pathname;
+    location.replace(`${path}?variant=${key}`);
+  };
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('a, .action')) sessionStorage.removeItem('protoLanding');
+  }, true);
+  const bar = document.getElementById('proto');
+  bar.querySelector('span').textContent = names[cur];
+  const [prev, next] = bar.querySelectorAll('button');
+  prev.onclick = () => go(-1);
+  next.onclick = () => go(1);
+  addEventListener('keydown', (e) => {
+    if (e.target.closest?.('input, textarea, [contenteditable]') || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'ArrowLeft') go(-1);
+    if (e.key === 'ArrowRight') go(1);
+  });
+
+  // Choosing a mode on a home page is asking for a draw, so it is revealed on arrival.
+  document.querySelectorAll('[data-draw]').forEach((a) => a.addEventListener('click', () => {
+    sessionStorage.setItem(`revealed ${a.getAttribute('href')}`, '1');
+    sessionStorage.setItem('justDrew', '1');
+  }));
+
+  // What the home page offers to carry on with.
+  addEventListener('pagehide', () => {
+    const lobby = location.pathname.match(/^\/traitor\/(?!create$)([^/]+)/)?.[1];
+    const drawn = [...document.querySelectorAll('.mission.drawn .name, .parts .drawn figcaption')].map((n) => n.textContent);
+    if (document.querySelector('.secret')) return;
+    if (lobby && document.querySelector('#live, #role')) {
+      sessionStorage.setItem('last', JSON.stringify({ href: `/traitor/${lobby}`, mode: 'Traitor', what: `Lobby ${lobby}` }));
+    } else if (!lobby && drawn.length) {
+      sessionStorage.setItem('last', JSON.stringify({ href: location.pathname, mode: '{{ shell.label() }}', what: drawn.join(', ') }));
+    }
+  });
+  const resume = document.getElementById('resume');
+  const showResume = () => {
+    const last = JSON.parse(sessionStorage.getItem('last') ?? 'null');
+    if (!resume || !last) return;
+    resume.hidden = false;
+    resume.href = last.href;
+    resume.querySelector('strong').textContent = last.mode;
+    resume.querySelector('span').textContent = last.what;
+  };
+  showResume();
+  addEventListener('pageshow', showResume);
+
+  document.getElementById('code-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    location.href = `/traitor/${encodeURIComponent(e.target.code.value.trim().toUpperCase())}`;
+  });
+
+  const menu = document.getElementById('menu');
+  if (menu) {
+    document.getElementById('menu-open').onclick = () => { menu.showModal(); menu.append(bar); };
+    document.getElementById('menu-close').onclick = () => menu.close();
+    menu.addEventListener('close', () => document.body.append(bar));
+    addEventListener('pageshow', (e) => { if (e.persisted) menu.close(); });
+  }
+}</script>

@@ -1,0 +1,27 @@
+{# PROTOTYPE: what stands below the page in variants B and C. #}
+{% if shell.variant() == "B" %}
+<footer class="foot">
+  {% if !shell.is(crate::shell::Tab::Everything) %}<a href="/all_missions">Every mission</a>{% endif %}
+  {% include "prototype/theme_button.html" %}
+</footer>
+<nav class="dock">
+  <a class="solo-band" href="/{{ shell.seed|urlencode_strict }}/solo"{% if shell.is(crate::shell::Tab::Solo) %} aria-current="page"{% endif %}>Solo</a>
+  <a class="coop-band" href="/{{ shell.seed|urlencode_strict }}/coop"{% if shell.is(crate::shell::Tab::Coop) %} aria-current="page"{% endif %}>Co-op</a>
+  <a class="loadout-band" href="/{{ shell.seed|urlencode_strict }}/randomizer"{% if shell.is(crate::shell::Tab::Loadout) %} aria-current="page"{% endif %}>Loadout</a>
+  <a class="traitor-band" href="/traitor/create"{% if shell.is(crate::shell::Tab::Traitor) %} aria-current="page"{% endif %}>Traitor</a>
+</nav>
+{% endif %}
+{% if shell.variant() == "C" %}
+<button class="menu-button" id="menu-open" type="button" aria-haspopup="dialog" aria-label="Menu"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="3.5"/></svg></button>
+<dialog class="menu" id="menu" aria-label="Menu">
+  <nav>
+    <a class="all-band" href="/"{% if shell.is(crate::shell::Tab::Home) %} aria-current="page"{% endif %}>The wall</a>
+    <a class="solo-band" href="/{{ shell.seed|urlencode_strict }}/solo"{% if shell.is(crate::shell::Tab::Solo) %} aria-current="page"{% endif %}>Solo</a>
+    <a class="coop-band" href="/{{ shell.seed|urlencode_strict }}/coop"{% if shell.is(crate::shell::Tab::Coop) %} aria-current="page"{% endif %}>Co-op</a>
+    <a class="loadout-band" href="/{{ shell.seed|urlencode_strict }}/randomizer"{% if shell.is(crate::shell::Tab::Loadout) %} aria-current="page"{% endif %}>Loadout</a>
+    <a class="traitor-band" href="/traitor/create"{% if shell.is(crate::shell::Tab::Traitor) %} aria-current="page"{% endif %}>Traitor</a>
+  </nav>
+  {% include "prototype/theme_button.html" %}
+  <button class="menu-button" id="menu-close" type="button" aria-label="Close menu"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19" stroke="currentColor" stroke-width="3.5"/></svg></button>
+</dialog>
+{% endif %}

@@ -1,0 +1,66 @@
+<style>
+/* PROTOTYPE. --ph keeps the bottom of the screen clear for the switcher. */
+:root { --ph: 46px; --action-gap: calc(var(--ph) + 14px); --traitor-band: #4a2f80; --row: min(100% - 32px, 460px); }
+.solo-band { background: var(--solo); color: var(--solo-ink); }
+.coop-band { background: var(--coop); color: #fff; }
+.loadout-band { background: var(--loadout); color: var(--on-bright); }
+.traitor-band { background: var(--traitor-band); color: #fff; }
+.all-band { background: var(--paper); color: var(--ink); }
+#theme { all: unset; cursor: pointer; display: grid; place-items: center; width: 44px; height: 44px; color: var(--quiet); }
+#theme:focus-visible, .band:focus-visible, .mode:focus-visible { outline: 3px solid var(--ink); outline-offset: -5px; }
+
+/* A: front door */
+.slim { position: sticky; top: 0; z-index: 4; background: var(--paper); display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 6px 0 var(--gutter); font: 900 25px/1 var(--display); }
+.slim a { color: var(--quiet); text-decoration: none; padding: 11px 0; }
+.slim #theme { margin-left: auto; }
+.vA.home { padding-bottom: var(--ph); }
+.vA.home main { display: flex; flex-direction: column; min-height: calc(100dvh - 48px - var(--ph)); }
+.band { flex: 1 0 auto; display: flex; flex-direction: column; justify-content: center; padding: 10px var(--gutter) 12px; text-decoration: none; font: 500 17px/1.25 var(--text); }
+.band[hidden] { display: none; }
+.band strong { display: block; font: 900 clamp(62px, min(21vw, 11.5dvh), 128px)/.84 var(--display); }
+.band span { display: block; padding-top: 10px; }
+.band small { font: 700 15px/1.2 var(--text); }
+.band.resume { flex: 0 0 auto; background: var(--peek); color: var(--on-bright); }
+.band.resume strong { font-size: 34px; line-height: 1; }
+.band.resume span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; }
+.band.all-band { flex: 0 0 auto; flex-direction: row; justify-content: space-between; align-items: baseline; }
+.band.all-band strong { font-size: 34px; line-height: 1; }
+.band.traitor-band { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.band.traitor-band a { color: inherit; text-decoration: none; flex: 1 1 190px; }
+#code-form { display: flex; }
+#code-form input { width: 86px; height: 48px; font: 900 27px/1 var(--display); text-transform: uppercase; text-align: center; border: 0; border-radius: 8px 0 0 8px; background: #fff; color: #1a1030; }
+#code-form input::placeholder { text-transform: none; color: #6f6880; }
+#code-form button { height: 48px; padding: 0 14px; border: 0; border-radius: 0 8px 8px 0; background: #1a1030; color: #fff; font: 900 25px/1 var(--display); cursor: pointer; }
+
+/* B: thumb bar */
+.vB { --dock: 54px; --action-gap: calc(var(--ph) + var(--dock) + 12px); }
+.vB main { padding-top: 8px; }
+.dock { position: fixed; z-index: 6; left: 0; right: 0; bottom: 0; padding-bottom: var(--ph); background: var(--paper); display: flex; justify-content: center; box-shadow: 0 -1px var(--quiet); }
+.dock a { flex: 1; max-width: 150px; height: var(--dock); display: grid; place-items: center; font: 900 25px/1 var(--display); text-decoration: none; }
+.dock a:not([aria-current]) { background: none; color: var(--quiet); }
+.foot { display: flex; align-items: center; justify-content: space-between; padding: 0 6px 0 var(--gutter); max-width: 900px; margin: auto; }
+.foot a { color: var(--ink); font-weight: 700; text-underline-offset: 3px; padding: 11px 0; }
+.foot #theme { margin-left: auto; }
+
+/* C: the wall is home */
+.vC main { padding-top: 8px; }
+.mode { display: block; margin: 6px calc(-1 * var(--gutter)); padding: 10px var(--gutter) 12px; text-decoration: none; font: 500 17px/1.25 var(--text); }
+.mode strong { display: block; font: 900 clamp(60px, 20vw, 104px)/.84 var(--display); }
+.mode span { display: block; padding-top: 10px; }
+.menu-button { all: unset; position: fixed; z-index: 5; bottom: var(--action-gap); left: calc(50% - min(100vw - 32px, 460px) / 2); width: 60px; height: 60px; border-radius: 99px; display: grid; place-items: center; cursor: pointer; background: var(--paper); color: var(--ink); box-shadow: inset 0 0 0 3px var(--ink), 0 0 0 5px var(--paper); }
+.menu-button:focus-visible { outline: 3px solid var(--coop); outline-offset: 3px; }
+.vC.home #menu-open { left: auto; right: calc(50% - min(100vw - 32px, 460px) / 2); }
+.vC .action { width: calc(var(--row) - 72px); left: calc(50% + 36px); font-size: 27px; }
+.menu { border: 0; padding: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; background: var(--paper); color: var(--ink); }
+.menu nav { position: absolute; left: 0; right: 0; bottom: calc(var(--action-gap) + 76px); display: flex; flex-direction: column; }
+.menu nav a { padding: 8px var(--gutter) 10px; font: 900 clamp(60px, min(21vw, 12dvh), 110px)/.86 var(--display); text-decoration: none; }
+.menu nav a[aria-current]::after { content: " ●"; font-size: .4em; vertical-align: middle; }
+.menu #theme { position: fixed; right: calc(50% - min(100vw - 32px, 460px) / 2); bottom: calc(var(--action-gap) + 8px); }
+.vB .parts, .vC .parts, .vA .parts { grid-auto-rows: min(34px, (100dvh - 236px) / 23); }
+
+/* The switcher: not part of any design */
+#proto { position: fixed; z-index: 999; bottom: 4px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; background: #000; color: #fff; border: 2px solid #fff; border-radius: 99px; font: 600 13px/1 system-ui, sans-serif; }
+#proto button { all: unset; cursor: pointer; width: 44px; height: 34px; text-align: center; font-size: 18px; }
+#proto button:focus-visible { outline: 2px solid #6cf; border-radius: 99px; }
+#proto span { width: 150px; text-align: center; white-space: nowrap; }
+</style>

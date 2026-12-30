@@ -20,6 +20,8 @@ pub enum Tab {
     Loadout,
     Traitor,
     Everything,
+    /// PROTOTYPE
+    Home,
 }
 
 /// What `base.html` needs. Every page template holds one in a field called `shell`.
@@ -53,6 +55,24 @@ impl Shell {
             Tab::Loadout => "randomizer",
             Tab::Traitor => "traitor",
             Tab::Everything => "all",
+            Tab::Home => "home",
+        }
+    }
+
+    /// PROTOTYPE
+    pub fn variant(&self) -> &'static str {
+        crate::prototype::variant()
+    }
+
+    /// PROTOTYPE
+    pub fn label(&self) -> &'static str {
+        match self.tab {
+            Tab::Solo => "Solo",
+            Tab::Coop => "Co-op",
+            Tab::Loadout => "Loadout",
+            Tab::Traitor => "Traitor",
+            Tab::Everything => "Everything",
+            Tab::Home => "Home",
         }
     }
 

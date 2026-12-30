@@ -19,7 +19,7 @@ use crate::traitor;
 /// working directory.
 pub fn build(missions: Missions) -> Router {
     Router::new()
-        .route("/", get(root))
+        .route("/", get(crate::prototype::home))
         .route("/{seed}", get(seed_redirect))
         .route("/{seed}/coop", get(coop))
         .route("/{seed}/solo", get(solo))
@@ -31,13 +31,14 @@ pub fn build(missions: Missions) -> Router {
         .merge(traitor::routes())
         .nest_service("/assets", ServeDir::new("assets"))
         .with_state(AppState::new(missions))
+        .layer(axum::middleware::from_fn(crate::prototype::layer))
 }
 
 fn encode(text: &str) -> String {
     utf8_percent_encode(text, NON_ALPHANUMERIC).to_string()
 }
 
-async fn root() -> Redirect {
+pub async fn root() -> Redirect {
     fresh_draw("solo").await
 }
 

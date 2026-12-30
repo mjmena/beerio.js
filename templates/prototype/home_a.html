@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{# PROTOTYPE variant A: Front door. Tapping a mode draws at once. #}
+{% block content %}
+<a class="band resume" id="resume" hidden><small>Carry on with</small><strong></strong><span></span></a>
+<a class="band solo-band" href="/draw/solo" data-draw><strong>Solo</strong><span>Two missions of your own</span></a>
+<a class="band coop-band" href="/draw/coop" data-draw><strong>Co-op</strong><span>One mission you all share</span></a>
+<a class="band loadout-band" href="/draw/randomizer" data-draw><strong>Loadout</strong><span>A random racer, kart, wheels and glider</span></a>
+<div class="band traitor-band">
+  <a href="/traitor/create"><strong>Traitor</strong><span>A shared mission, and one of you is sinking it</span></a>
+  <form id="code-form"><input name="code" aria-label="Lobby code" placeholder="Code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" required><button>Join</button></form>
+</div>
+<a class="band all-band" href="/all_missions"><strong>Everything</strong><span>All {{ count }} missions</span></a>
+{% endblock %}

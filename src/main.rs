@@ -3,6 +3,7 @@ mod draw;
 mod lobby;
 mod lobby_page;
 mod model;
+mod prototype;
 mod shell;
 mod state;
 mod traitor;

@@ -1,0 +1,8 @@
+{# PROTOTYPE: what stands above the page in variants A, B and C. #}
+{% if shell.variant() == "A" %}
+<nav class="slim">
+  {% if shell.is(crate::shell::Tab::Home) %}<b>Beerio</b>{% else %}<a href="/"><span aria-hidden="true">←</span> Beerio</a>
+  <b class="here">{{ shell.label() }}</b>{% endif %}
+  {% include "prototype/theme_button.html" %}
+</nav>
+{% endif %}
