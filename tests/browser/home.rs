@@ -139,6 +139,28 @@ async fn traitor_leads_back_to_the_lobby_after_a_rejected_name() {
     .await;
 }
 
+/// Being refused says nothing about whether the player is still in the lobby. They are.
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn traitor_leads_back_to_the_lobby_after_a_refused_start() {
+    with_phone(missions(), |server, browser| async move {
+        browser.goto(&server.url("/traitor/create")).await.unwrap();
+        let lobby = open_lobby(&browser).await;
+        // As when another player leaves just before the owner taps the button.
+        let start = format!("const form = document.createElement('form');
+            form.method = 'post';
+            form.action = '{lobby}/start';
+            document.body.append(form);
+            form.submit()");
+        browser.execute(&start, vec![]).await.unwrap();
+        wait_until(&browser, "return document.body.innerText.includes('Not enough players')").await;
+
+        tap(&browser, ".modes [aria-label=Home]").await;
+        assert_eq!(offer(&browser).await, format!("Carry on with Traitor Lobby {}", &lobby[9..]));
+    })
+    .await;
+}
+
 #[tokio::test]
 #[ignore = "needs a browser"]
 async fn the_modes_and_home_page_fit_a_small_phone() {

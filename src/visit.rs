@@ -36,9 +36,10 @@ impl<S: Send + Sync> FromRequestParts<S> for Visit {
         let params = RawPathParams::from_request_parts(parts, state).await.map_err(|_| not_found())?;
         let (_, typed) = params.iter().find(|(name, _)| *name == "code").ok_or_else(not_found)?;
         let code: LobbyCode = typed.parse().map_err(LobbyError::into_response)?;
-        let is_true_address = code.as_str() == typed;
         let lobby = LobbyAddress { code };
-        if !is_true_address {
+        // As the browser sees it, encoding and all, because that decides which cookies it sends.
+        let below = parts.uri.path().strip_prefix(&lobby.to_string());
+        if !below.is_some_and(|rest| rest.is_empty() || rest.starts_with('/')) {
             return Err(lobby.redirect().into_response());
         }
         Ok(Self { lobby, visitor: player_id(&parts.headers) })

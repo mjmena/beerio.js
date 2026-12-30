@@ -32,13 +32,15 @@ const carryOnWith = (mode, what, href = location.pathname + location.search) => 
 const lastPlayed = () => JSON.parse(sessionStorage.getItem('last'));
 
 function rememberLobby() {
-  // Not the whole path: a rejected name leaves the player at an address below the lobby's own.
+  // Not the whole path: being refused leaves the player at an address below the lobby's own.
   const here = location.pathname.split('/').slice(0, 3).join('/');
   if ($('#role, #live[data-src$="joined=true"]')) {
     sessionStorage.setItem('lobby', here);
     carryOnWith('Traitor', `Lobby ${here.split('/').pop()}`, here);
     return;
   }
+  // A notice at such an address says why, not whether this player is still in the lobby.
+  if (location.pathname !== here && !$('#live')) return;
   // The lobby is gone, or this player is no longer in it.
   if (sessionStorage.getItem('lobby') === here) sessionStorage.removeItem('lobby');
   if (lastPlayed()?.href.split('?')[0] === here) sessionStorage.removeItem('last');

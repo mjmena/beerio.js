@@ -473,7 +473,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn any_letter_case_leads_to_the_lobby() {
+    async fn any_spelling_leads_to_the_lobby() {
         let app = app();
         let mut ann = Browser::new(&app);
         // Until a code has a letter in it, which one of digits alone would not.
@@ -484,7 +484,8 @@ mod tests {
             }
         };
         let typed = lobby.to_lowercase();
-        for path in [typed.clone(), format!("{typed}/join"), format!("{typed}/name")] {
+        let encoded = format!("/traitor/%{:02X}{}", lobby.as_bytes()[9], &lobby[10..]);
+        for path in [typed.clone(), format!("{typed}/join"), format!("{typed}/name"), encoded] {
             let page = ann.page("GET", &path, "").await;
             assert!(page.status.is_redirection(), "{path}: {}", page.status);
             assert_eq!(page.location.as_deref(), Some(lobby.as_str()), "{path}");
@@ -516,14 +517,14 @@ mod tests {
     #[tokio::test]
     async fn someone_who_is_not_in_the_lobby_cannot_act_in_it() {
         let app = app();
-        let [mut ann, mut kicked, mut stranger] = [(); 3].map(|_| Browser::new(&app));
+        let [mut ann, mut kicked, mut newcomer] = [(); 3].map(|_| Browser::new(&app));
         let lobby = ann.create("name=Ann").await;
         kicked.page("POST", &format!("{lobby}/join"), "name=Bob").await;
         ann.page("POST", &format!("{lobby}/kick/1"), "").await;
 
         for (browser, notice) in [
             (&mut kicked, "The owner removed you. You can join again."),
-            (&mut stranger, "You are not in this lobby"),
+            (&mut newcomer, "You are not in this lobby"),
         ] {
             // Ann's name is taken, but that is not what is wrong.
             for name in ["Zed", "Ann"] {

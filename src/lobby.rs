@@ -1,7 +1,8 @@
 //! Every lobby for Traitor Mode, and all the rules about them.
 //!
 //! Callers name a lobby by its code and a visitor by their private ID, if they have one. Whether
-//! the visitor is in the lobby is decided here, as are all other rules. Locking, timers and change announcements stay in here. Must be used inside a Tokio runtime, because players and
+//! the visitor is in the lobby is decided here, as are all other rules. Locking, timers and
+//! change announcements stay in here. Must be used inside a Tokio runtime, because players and
 //! lobbies are removed on timers.
 
 use rand::{distributions::Alphanumeric, Rng};
@@ -687,7 +688,7 @@ mod tests {
         );
         lobbies.join(&code, None, "Cat").unwrap();
         assert_eq!(
-            lobbies.start(&code, Some(&"stranger".into())),
+            lobbies.start(&code, Some(&"newcomer".into())),
             Err(LobbyError::NotAPlayer)
         );
         assert_eq!(lobbies.start(&code, Some(&bob)), Err(LobbyError::NotOwner));
