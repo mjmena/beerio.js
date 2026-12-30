@@ -5,6 +5,16 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Beerio Kart Mission Randomizer</title>
+  {# The theme this player chose, or else their device's. Inline, so the wrong one never flashes up. #}
+  <script>
+    const deviceLight = matchMedia('(prefers-color-scheme: light)');
+    const chosenTheme = () => document.cookie.match(/(?:^|; )theme=(light|dark)/)?.[1];
+    function applyTheme() {
+      const theme = chosenTheme();
+      document.documentElement.classList.toggle('light', theme ? theme === 'light' : deviceLight.matches);
+    }
+    applyTheme();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Extra+Condensed:wght@800;900&family=Sofia+Sans:wght@500;700&display=swap">
@@ -20,6 +30,7 @@
     <a href="/{{ shell.seed|urlencode_strict }}/randomizer"{% if shell.is(crate::shell::Tab::Loadout) %} aria-current="page"{% endif %}>Loadout</a>
     <a href="/traitor/create"{% if shell.is(crate::shell::Tab::Traitor) %} aria-current="page"{% endif %}>Traitor</a>
     <a href="/all_missions"{% if shell.is(crate::shell::Tab::Everything) %} aria-current="page"{% endif %}>Everything</a>
+    <button id="theme" type="button" aria-label="Light mode" aria-pressed="false" title="Switch between light and dark"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="3"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg></button>
   </nav>
   <main>
     {% block content %}{% endblock %}

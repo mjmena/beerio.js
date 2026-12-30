@@ -1,12 +1,12 @@
 :root {
-  color-scheme: light dark;
-  --paper: #fff;
-  --ink: #1a1030;
-  --quiet: #6f6880;
-  --problem: #d91a15;
-  --secret: #1a1030;
-  --unpicked: .55;
-  /* Text on yellow or white, which stay as bright in the dark */
+  color-scheme: dark;
+  --paper: #120b21;
+  --ink: #f3effa;
+  --quiet: #9d95b0;
+  --problem: #ff7d73;
+  --secret: #34264f;
+  --unpicked: .85;
+  /* Text on yellow or white, which are as bright in either theme */
   --on-bright: #1a1030;
   --peek: #ffe14d;
   --solo: #ff3d2e;
@@ -21,15 +21,14 @@
   --text: "Sofia Sans", system-ui, sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --paper: #120b21;
-    --ink: #f3effa;
-    --quiet: #9d95b0;
-    --problem: #ff7d73;
-    --secret: #34264f;
-    --unpicked: .85;
-  }
+:root.light {
+  color-scheme: light;
+  --paper: #fff;
+  --ink: #1a1030;
+  --quiet: #6f6880;
+  --problem: #d91a15;
+  --secret: #1a1030;
+  --unpicked: .55;
 }
 
 * { box-sizing: border-box; min-width: 0; margin: 0; }
@@ -66,8 +65,10 @@ h2 { font: 700 15px/1.2 var(--text); padding: 18px var(--gutter) 4px; max-width:
   justify-content: space-between;
   padding: 4px var(--gutter);
 }
-.tabs a { font: 800 23px/1 var(--display); padding: 12px 2px; color: var(--quiet); text-decoration: none; }
+.tabs a { font: 800 min(23px, 6.2vw)/23px var(--display); padding: 12px 2px; color: var(--quiet); text-decoration: none; }
 .tabs a[aria-current] { color: var(--ink); box-shadow: inset 0 -4px var(--ink); }
+.tabs button { all: unset; cursor: pointer; display: grid; place-items: center; width: 30px; margin-right: -4px; color: var(--quiet); touch-action: manipulation; }
+.tabs button:focus-visible { outline: 3px solid var(--coop); }
 
 /* The one thing to do on a page, in thumb reach */
 .action {
